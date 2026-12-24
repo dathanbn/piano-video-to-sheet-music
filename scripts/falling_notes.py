@@ -163,7 +163,8 @@ def find_cuts(a, b, sig, third, edges, dt):
     c = third[a:b].astype(np.float32); base = ndi.median_filter(c, size=(max(9, round(.25 / dt)) | 1, 1, 1), mode="nearest")
     dev = np.maximum(np.abs(c - base).max(-1).min(-1), ndi.uniform_filter1d(edges[a:b].min(-1).astype(np.float32), 3))
     pk, _ = find_peaks(dev, height=.25 * lev, prominence=.2 * lev, width=(None, 8), rel_height=.5); cuts = []
-    for k in pk:
+    glow = [(i + j) // 2 for i, j in zip(*runs(sig[a:b] < .4 * lev)) if j - i >= m]       # a gap lit up by glow is dim, not dark
+    for k in sorted([*pk, *glow]):
         if m <= k < b - a - m and (not cuts or a + k - cuts[-1] > m): cuts.append(a + int(k))
     return cuts
 
@@ -255,15 +256,21 @@ def unspill(P, sig, third, votes, thr):
             v = (err > need).sum(1); real |= v == 3; won += v
         real |= won >= 4
         g = np.zeros(len(sig), np.uint8); g[idx] = ~real
-        sig[(ndi.median_filter(g, 11) > 0), k] = 0       # decide in stretches, not single rows
+        gone = ndi.median_filter(g, 11) > 0              # decide in stretches, not single rows
+        for x, y in zip(*runs(sig[:, k] > thr)):         # and a very short bar as a whole, or its ends get eaten
+            if y - x <= 24: core = sig[x:y, k] >= .5 * sig[x:y, k].max(); gone[x:y] = g[x:y][core].mean() > .5
+        sig[gone, k] = 0
 
 def drop_bleed(notes, level):
-    """A bar's glow can faintly light the next key: drop low-contrast twins."""
+    """A bar's glow can faintly light the keys around it. Drop low-contrast twins, and
+    anything far dimmer than a real note sounding on the same key or within two keys."""
     out = []; rel = lambda n: n["contrast"] / level[n["p"] % 12 in BLACKS]
     for i, n in enumerate(notes):
         twin = any(abs(m["p"] - n["p"]) == 1 and abs(m["t"] - n["t"]) < .05 and abs(m["d"] - n["d"]) < .08 and rel(n) < .55 * rel(m)
                    for m in notes[max(0, i - 8):i + 9])
-        if not twin: out.append(n)
+        halo = any(m["contrast"] > (2.6 if rel(n) < .5 else 4) * n["contrast"] and abs(m["p"] - n["p"]) <= 2
+                   and m["t"] < n["t"] + n["d"] + .1 and m["t"] + m["d"] > n["t"] - .1 for m in notes)
+        if not (twin or halo): out.append(n)
     return out
 
 def main():
@@ -385,7 +392,7 @@ def main():
         pitch_hands(notes); msg += "; " * bool(msg) + "hands GUESSED from pitch, check crossings"
     faint = sum(q["contrast"] < .35 * level[q["p"] % 12 in BLACKS] for q in notes)
     print(f"{len(notes)} notes, {name(min(q['p'] for q in notes))}-{name(max(q['p'] for q in notes))}, first at {notes[0]['t']:.2f} s, last at {notes[-1]['t']:.2f} s; {msg}")
-    if before > len(notes): print(f"  dropped {before - len(notes)} faint twins next to a louder key (glow)")
+    if before > len(notes): print(f"  dropped {before - len(notes)} faint marks around brighter notes (glow)")
     if faint > .02 * len(notes): print(f"  {faint} notes are fainter than usual: look for them (yellow) in the roll images")
     json.dump({"source": a.source if "://" in a.source else os.path.basename(a.source), "fall_px_per_s": round(v, 2), "steady": bool(steady), "octave_certain": bool(sure), "notes": notes}, open(out("notes.json"), "w"), indent=0)
     midi_io.write(out("performance.mid"), notes)

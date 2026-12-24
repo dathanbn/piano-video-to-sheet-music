@@ -27,8 +27,13 @@ def match(A, B, tol):
 
 def align(A, B, tol, warp):
     ta = np.array([n["t"] for n in A]); tb = np.array([n["t"] for n in B])
-    B = [dict(n) for n in B]
-    for n in B: n["t"] += ta[0] - tb[0]
+    B = [dict(n) for n in B]; o = ta[0] - tb[0]
+    if not warp:   # the shift most same-pitch pairs agree on: a stray first note must not matter
+        by = {}
+        for n in B: by.setdefault(n["p"], []).append(n["t"])
+        q = np.sort(np.concatenate([n["t"] - np.array(by.get(n["p"], [])) for n in A]))
+        if len(q): k = np.searchsorted(q, q + tol) - np.arange(len(q)); i = int(np.argmax(k)); o = float(np.median(q[i:i + k[i]]))
+    for n in B: n["t"] += o
     if warp:   # follow the drift outward from the start with a widening local fit
         done = 0.0; end = max(n["t"] for n in B); shift = 0.0; rate = 1.0; t0 = B[0]["t"]; orig = [n["t"] for n in B]
         knots = [(t0, t0)]; w = 4.0; x = t0
@@ -64,7 +69,7 @@ def main():
     ap.add_argument("--show", type=int, default=40); ap.add_argument("--warp", action="store_true"); ap.add_argument("--beats")
     a = ap.parse_args(); A, B = load(a.ref), load(a.other)
     if a.beats:
-        j = json.load(open(a.beats)); b = np.array(j["beats"]); f = lambda t: float((np.interp(t, b, np.arange(len(b))) - j["origin"]) * j["seconds_per_beat"])
+        j = json.load(open(a.beats)); kt, kx = j.get("knots") or (j["beats"], np.arange(len(j["beats"]))); f = lambda t: float((np.interp(t, kt, kx) - j["origin"]) * j["seconds_per_beat"])
         A = [dict(n, t=f(n["t"]), d=f(n["t"] + n["d"]) - f(n["t"])) for n in A]
     if not A or not B: raise SystemExit(f"{len(A)} notes vs {len(B)} notes: nothing to compare")
     B = align(A, B, a.tol, a.warp); m = match(A, B, a.tol)

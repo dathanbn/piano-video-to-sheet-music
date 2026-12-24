@@ -2,7 +2,7 @@
 
 Usage: python notes_to_score.py notes.json|file.mid OUT.ly --title "..." [--composer "..."]
          [--bpm 76] [--meter 4/4] [--downbeat SECONDS] [--key "d minor"] [--keychange "33:es major"]
-         [--grid 16|32] [--no-triplets] [--rubato]
+         [--grid 16|32] [--no-triplets] [--rubato] [--pulse L|R]
 
 Guesses the tempo, beat positions, meter, first downbeat and key, then quantizes,
 splits held notes into a second voice, and writes notes, ties, triplets, rolled
@@ -13,6 +13,9 @@ guesses most often wrong; engrave, look, listen, then rerun with the right value
 --bpm       quarter-note tempo (dotted-quarter tempo for 6/8, 9/8, 12/8)
 --downbeat  time in seconds (as in notes.json) of any note that starts a bar
 --rubato    follow a changing tempo beat by beat (chosen by itself when needed)
+--pulse     best for very free playing over a steady accompaniment: take the beat from
+            that hand, whose every attack is one eighth note (bass-chord-chord and the
+            like). Gaps are read as skipped eighths only when the bass pattern agrees.
 Pitch names for --key: c d e f g a b, sharps "fis", flats "bes" "es" "as".
 """
 import argparse, json, os
@@ -94,6 +97,45 @@ def track(t, w, compound, bpm=None, dt=.01):
         if near.any(): b[k] = .5 * b[k] + .5 * np.average(t[near], weights=w[near])
     while len(b) > 2 and b[1] <= t[0] + .03: b = b[1:]
     return b
+
+def attacks(notes, hand, tol=.09):
+    """Onsets of one hand, and which of them are bass notes (well below what follows)."""
+    g = []
+    for n in sorted((n for n in notes if n["hand"] == hand), key=lambda n: n["t"]):
+        if g and n["t"] - g[-1][0] < tol: g[-1][1] = min(g[-1][1], n["p"])
+        else: g.append([n["t"], n["p"]])
+    t, p = np.array([x[0] for x in g]), np.array([x[1] for x in g] + [g[-1][1]] if g else [])
+    return t, np.array([p[i + 1] - p[i] >= 5 and (i == 0 or p[i - 1] - p[i] >= 3) for i in range(len(t))], bool)
+
+def bass_period(bass):
+    """Attacks from one bass note to the next, and how regular that is."""
+    d = np.diff(np.flatnonzero(bass))
+    if len(d) < 8: return 0, 0.
+    k = np.bincount(d); return int(k.argmax()), float(k.max() / len(d))
+
+def pulse_knots(notes, hand, compound):
+    """(times, positions in beats) of the accompaniment's attacks. Each attack is one eighth
+    after the last, unless the gap and the place of the bass notes both say some were skipped."""
+    t, bass = attacks(notes, hand); per = 3 if compound else 2; n = len(t)
+    if n < 12: raise SystemExit("--pulse: that hand plays too few notes to carry the beat")
+    if bass_period(bass)[0] % per: print("        --pulse: bass notes do not come once a beat; check the bars closely")
+    g = np.diff(t); m = np.array([np.median(g[max(0, i - 6):i + 7]) for i in range(n - 1)])
+    e = np.array([[(1. if b else -.6) if r == 0 else (-.5 if b else 0.) for r in range(per)] for b in bass])
+    V = np.full((n, per), -1e9); V[0] = e[0]; back = np.zeros((n, per), int)
+    for i in range(1, n):
+        for r in range(per):
+            c = [V[i-1, (r - k) % per] - 1.5 * abs(np.log2(g[i-1] / (k * m[i-1]))) - 1. * (k - 1) for k in range(1, 2 * per + 1)]
+            back[i, r] = np.argmax(c) + 1; V[i, r] = max(c) + e[i, r]
+    r = int(V[-1].argmax()); step = []
+    for i in range(n - 1, 0, -1): step.append(back[i, r]); r = (r - back[i, r]) % per
+    return t, (r + np.r_[0, np.cumsum(step[::-1])]) / per
+
+def pulse_beats(notes, hand, compound):
+    """Beats from the accompaniment, plus knots (time -> beat number) for warping everything else."""
+    t, x = pulse_knots(notes, hand, compound); T = (t[-1] - t[0]) / (x[-1] - x[0]); end = max(n["t"] + n["d"] for n in notes)
+    a = int(np.ceil(max(0, t[0] - min(n["t"] for n in notes)) / T)) + 1; b = int((end - t[-1]) / T) + 3
+    t = np.r_[t[0] - (x[0] + a) * T, t, t[-1] + b * T]; x = np.r_[-a, x, x[-1] + b] + a
+    return np.interp(np.arange(int(x[-1]) + 1), x, t), (t, x)
 
 def find_beats(notes, a, compound):
     t, w = groups(notes); s, T, p = fit_beat(t, w, compound, a.bpm); end = max(n["t"] + n["d"] for n in notes)
@@ -315,7 +357,7 @@ def main():
     ap.add_argument("notes"); ap.add_argument("out"); ap.add_argument("--title", default="Untitled"); ap.add_argument("--composer", default="")
     ap.add_argument("--bpm", type=float); ap.add_argument("--meter"); ap.add_argument("--downbeat", type=float); ap.add_argument("--key")
     ap.add_argument("--keychange", action="append", default=[]); ap.add_argument("--grid", type=int, choices=(16, 32), default=16)
-    ap.add_argument("--no-triplets", action="store_true"); ap.add_argument("--rubato", action="store_true")
+    ap.add_argument("--no-triplets", action="store_true"); ap.add_argument("--rubato", action="store_true"); ap.add_argument("--pulse", choices=("L", "R"))
     a = ap.parse_args(); notes = [dict(n) for n in load(a.notes)]
     if len(notes) < 8: raise SystemExit("Too few notes to find a beat")
     if any(n.get("hand") is None for n in notes):
@@ -328,13 +370,23 @@ def main():
             pitch_hands(sorted(notes, key=lambda n: n["t"])); print("hands: guessed from pitch")
     num, den = map(int, a.meter.split("/")) if a.meter else (None, None); compound = den == 8 and num % 3 == 0
     if den and den not in (4, 2) and not compound: raise SystemExit("Supported meters: x/4, x/2, 6/8, 9/8, 12/8")
-    beats, s, steady, good = find_beats(notes, a, compound); T = float(np.median(np.diff(beats)))
+    knots = None
+    if a.pulse:
+        beats, knots = pulse_beats(notes, a.pulse, compound); steady = False; f = lambda t: float(np.interp(np.interp(t, *knots), np.arange(len(beats)), beats))
+        for n in notes: t = f(n["t"]); n["d"] = max(.01, f(n["t"] + n["d"]) - t); n["t"] = t      # beats now divide evenly
+        good = float((residual(groups(notes)[0], beats, compound) < .035).mean())
+    else: beats, s, steady, good = find_beats(notes, a, compound)
+    T = float(np.median(np.diff(beats)))
     unit = 36 if compound else Q; bpb = (num // 3 if compound else num * 4 // den) if num else None
     C = find_meter(notes, beats, None, a.downbeat, bpb)
     if not C: raise SystemExit("--downbeat does not fall on a beat")
     v, bpb, ph = C[0]; bar = bpb * unit
     if not num: num, den = bpb, 4
     print(f"tempo   {60 / T:.1f} per {'dotted ' if compound else ''}quarter, {'steady' if steady else 'FOLLOWED beat by beat (rubato)'}; {good:.0%} of onsets within 30 ms of the grid" + ("" if good > .85 else "   <- weak: wrong tempo or meter? try --bpm (also half/double) or --meter 6/8"))
+    if not a.pulse and not steady:
+        for h in "LR":
+            q, r = bass_period(attacks(notes, h)[1])
+            if r > .7 and q in (2, 3, 4, 6): print(f"        the {'left' if h == 'L' else 'right'} hand repeats a bass pattern every {q} notes: try --pulse {h}" + (" --meter 12/8 (or 6/8)" if q in (3, 6) and not compound else ""))
     alt = [c for c in C[1:3]]
     print(f"meter   {num}/{den}{'' if a.meter else ' (guess)'}, a bar starts at {beats[ph]:.2f} s" + (f" (strength {v:.2f}; runners-up " + ", ".join(f"{m}/4 from {beats[p]:.2f} s: {q:.2f}" for q, m, p in alt) + ")" if alt else "") + ("   <- CLOSE CALL, check it" if alt and not (a.meter and a.downbeat is not None) and alt[0][0] > .6 * v else ""))
     # shift so bar 0 starts on a downbeat at or before the first note
@@ -410,7 +462,8 @@ music = \\new PianoStaff <<
     ly = ly.replace("\n    \\context { \\Staff \\RemoveEmptyStaves \\override VerticalAxisGroup.remove-empty = ##f }", "").replace(' \\with { connectArpeggios = ##f }', "")
     open(a.out, "w", encoding="utf-8", newline="\n").write(ly)
     bf = os.path.splitext(a.out)[0] + ".beats.json"        # lets compare_notes.py line video time up with score time
-    json.dump({"beats": [round(float(b), 4) for b in beats], "origin": (off + start) / unit, "seconds_per_beat": 60 / round(60 / T)}, open(bf, "w"))
+    json.dump({"beats": [round(float(b), 4) for b in beats], "origin": (off + start) / unit, "seconds_per_beat": 60 / round(60 / T),
+               **({"knots": [[round(float(q), 4) for q in k] for k in knots]} if knots else {})}, open(bf, "w"))
     print(f"wrote {a.out} and {bf}")
 
 if __name__ == "__main__":

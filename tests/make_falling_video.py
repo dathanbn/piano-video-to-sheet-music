@@ -2,7 +2,7 @@
 or to compare a transcription side by side with the original.
 
 Usage: python make_falling_video.py NOTES OUT.mp4 [--size 1280x720] [--fps 30] [--lookahead 2.5]
-         [--style plain|busy|onecolor|rising|light] [--low 21 --high 108] [--intro 2] [--crf 28] [--seconds N]
+         [--style plain|busy|glow|onecolor|rising|light] [--low 21 --high 108] [--intro 2] [--crf 28] [--seconds N]
 """
 import argparse, os, subprocess, sys
 import numpy as np
@@ -62,6 +62,10 @@ def main():
                 x, y = span(p); cx = (x + y) / 2
                 for _ in range(8): q = rng.normal(0, 14, 2); d.ellipse((cx + q[0], kb - 6 - abs(q[1]), cx + q[0] + 3, kb - 3 - abs(q[1])), fill="white")
             d.text((W / 2 - 60, 20), "Tutorial by Someone", fill="white")
+        if a.style == "glow" and down:            # soft white halo where each held bar meets the keys
+            yy, xx = np.mgrid[kb - int(4 * ww):kb, 0:W]; h = np.zeros(yy.shape)
+            for p in down: h = np.maximum(h, .95 * np.exp(-((xx - sum(span(p)) / 2) ** 2 + (yy - kb) ** 2) / (1.1 * ww) ** 2))
+            z = np.array(im); q = z[kb - int(4 * ww):kb]; q[:] = q + (255 - q) * h[..., None]; im = Image.fromarray(z); d = ImageDraw.Draw(im)
         keyboard(d, down); pr.stdin.write(np.asarray(im).tobytes())
     pr.stdin.close(); pr.wait()
 

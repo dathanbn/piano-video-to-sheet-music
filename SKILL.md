@@ -31,6 +31,11 @@ skill such as claude-video (`/watch`) is installed, it is handy for finding the
 right section of a long video. Don't read notes from its frames: they are
 scaled down too far.
 
+Before anything else, read the video's description. If the arranger sells this
+score or its MIDI, don't rebuild it: say so, link the shop page, and suggest a
+piece that is out of copyright, the user's own playing, or a video whose maker
+allows it.
+
 Links: only fetch a video the user gave you or approved. If a site refuses the
 download or wants a login, don't work around it; ask the user for the file.
 Use `--cookies-from-browser` only if the user says yes to it. The result is for
@@ -99,7 +104,13 @@ guesses, each with an override (`--bpm`, `--meter`, `--downbeat`, `--key`,
 - everything in 16ths, or everything in halves: double or half the `--bpm`;
 - triplets everywhere: try `--meter 6/8` or `12/8`;
 - strange accidentals: wrong `--key`, or a key change;
-- a wash of odd syncopation: free playing, add `--rubato`.
+- a wash of odd syncopation: free playing, add `--rubato`;
+- far too many bars in very free playing (Chopin and the like), even when the
+  report says the fit is good: if one hand keeps a steady pattern such as
+  bass-chord-chord, use `--pulse L` (or `R`) with the right `--meter` and a
+  `--downbeat`. It takes the beat from that hand and is exact however much the
+  player stretches time. Cut `notes.json` before a cadenza or any place the
+  pattern stops, and write that part by hand.
 
 **5. Prove it.** Compile (section 5), then compare the engraved MIDI with what
 the video showed:
@@ -116,6 +127,12 @@ falling-notes video to hold next to the original.)
 music. View every page and edit the `.ly` like an engraver: simplify fussy
 rests and ties, move notes between staves where one hand clearly takes them,
 add section barlines and chord symbols if wanted. After edits, rerun step 5.
+Trills, turns and runs come out as clusters or odd ties: list that bar's notes
+with their positions and write them properly (`\trill`, grace notes, tuplets,
+small notes for a cadenza). A trill sign or a grace note over a barline then
+shows as a difference in step 5; anything else is a mistake.
+If keys light up when played, that is a second, independent reading: sample one
+spot per key over time and compare the onsets with `notes.json`.
 A falling-notes video never shows pedal, dynamics, fingering or slurs: don't
 invent them, and tell the user they aren't there.
 

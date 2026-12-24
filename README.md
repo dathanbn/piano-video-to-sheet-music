@@ -33,14 +33,21 @@ score and checks it bar by bar, with A/B MIDI clips for disputed notes.
 
 ## Tested so far
 
-All on generated videos with known notes, not yet on a wide range of real ones:
+One real video so far: a 4-minute Synthesia recording of Chopin's Nocturne Op. 9
+No. 2 (720p, glow effects, very free tempo). All 1,298 notes were read, checked
+against the keys lighting up on the on-screen keyboard, and the 34-bar score
+matches them. The rhythm needed the meter, the first downbeat and `--pulse L`,
+and the ornaments and cadenza were tidied by hand.
+
+The rest are generated videos with known notes:
 
 | Test | Notes found | Notes correct |
 |---|---|---|
 | 720p, dark or light background, falling or rising | 100% | 100% |
 | 1080p60, one colour | 100% (bar one hidden overlap) | 100% |
-| 720p with sparks, note labels, noisy background | 100% | 98.7-100% |
-| 360p, same effects, heavy compression | 97% | about 78% |
+| 720p with sparks, note labels, noisy background | 100% | 100% |
+| 720p with glow around struck notes | 100% | 99.5% |
+| 360p, same effects, heavy compression | 97% | about 90% |
 | Drifting-tempo performance to score (1,047 notes) | 100% | 100% |
 | 10-page score video with moving overlays | 10 of 10 pages, 50 of 50 staves | |
 
