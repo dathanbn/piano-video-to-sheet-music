@@ -12,12 +12,12 @@ import argparse, json, os
 import numpy as np
 from PIL import Image, ImageOps
 
-def profile(path, bands=8):
+def profile_array(gray, bands=8):
     """Per row: how much it looks like a staff line (darker than the pixels
     3 px above and below). The larger of the whole-row fraction and an upper
     percentile over vertical bands, so a line partly hidden by an overlay (a
     logo, a leaf, a face cam) still scores."""
-    im = ImageOps.autocontrast(Image.open(path).convert("L"), cutoff=1)
+    im = ImageOps.autocontrast(Image.fromarray(np.uint8(gray)), cutoff=1)
     a = np.asarray(im).astype(float)
     up, dn = np.roll(a, 3, 0), np.roll(a, -3, 0)
     hit = (np.minimum(up, dn) - a) > 12
@@ -26,7 +26,7 @@ def profile(path, bands=8):
     per_band = np.stack([hit[:, W * k // bands: W * (k + 1) // bands].mean(axis=1) for k in range(bands)], 1)
     return np.maximum(hit.mean(axis=1), np.percentile(per_band, 70, axis=1))
 
-def find(d, min_frac):
+def find(d, min_frac, scored=False):
     """Best non-overlapping sets of 5 evenly spaced line rows.
 
     A candidate (top y, spacing s) scores the line strength at its 5 lines
@@ -49,7 +49,23 @@ def find(d, min_frac):
         if sc <= 0: break
         if all(y + 5 * s < y2 or y2 + 5 * s2 < y for _, y2, s2 in chosen):
             chosen.append((sc, y, s))
-    return sorted((round(y, 1), round(s, 2)) for _, y, s in chosen)
+    out = sorted((round(y, 1), round(s, 2)) for _, y, s in chosen)
+    return (out, sum(sc for sc, _, _ in chosen)) if scored else out
+
+def detect(gray, min_frac=0.3):
+    """Staves in a dark-on-light grayscale array at any size: line thickness
+    varies with resolution, so try shrunken copies too and keep the scale whose
+    staves score best. Returns ([(top, space)], score)."""
+    gray = np.asarray(gray, float); best = ([], 0.0)
+    for f in (1.0, 0.7, 0.5, 0.35, 0.25):
+        if gray.shape[1] * f < 300: break
+        g = gray if f == 1 else np.asarray(Image.fromarray(np.uint8(gray)).resize(
+            (round(gray.shape[1] * f), round(gray.shape[0] * f)), Image.BOX)).astype(float)
+        st, sc = find(profile_array(g), min_frac, scored=True)
+        if sc > best[1] * 1.1:  # full size wins near-ties: finer positions
+            k = gray.shape[0] / g.shape[0]
+            best = ([(round((t + .5) * k - .5, 1), round(s * k, 2)) for t, s in st], sc)
+    return best
 
 def clefs(st):
     """Grand-staff guess: pair each staff with the next when the gap between
@@ -74,7 +90,7 @@ def main():
     a = ap.parse_args()
     data = json.load(open(a.out, encoding="utf-8")) if os.path.exists(a.out) else {}
     for img in a.images:
-        st = find(profile(img), a.min)
+        st, _ = detect(np.asarray(Image.open(img).convert("L")), a.min)
         data[os.path.basename(img)] = [
             {"top": t, "space": s, "clef": c} for (t, s), c in zip(st, clefs(st))]
         print(f"{os.path.basename(img)}: {len(st)} staves " + " ".join(f"({t:.0f},{s})" for t, s in st)

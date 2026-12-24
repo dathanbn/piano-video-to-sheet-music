@@ -1,0 +1,42 @@
+"""End-to-end check with a small made-up waltz (no copyrighted music):
+notes -> rendered falling-notes video -> falling_notes.py -> notes_to_score.py
+-> LilyPond (if found) -> compare with the notes we started from.
+
+Usage: python tests/selftest.py [--lilypond PATH] [--keep DIR]      (about a minute)
+"""
+import argparse, json, os, shutil, subprocess, sys, tempfile
+here = os.path.dirname(os.path.abspath(__file__)); scripts = os.path.join(here, "..", "scripts"); sys.path.insert(0, scripts)
+from compare_notes import align, load, match
+
+def piece(beat=60 / 132):
+    out = []; add = lambda b, d, p, h: out.append({"t": .5 + b * beat, "d": d * beat * .96, "p": p, "hand": h})
+    chords = [(46, 62, 65, 70), (43, 58, 62, 67), (48, 58, 63, 67), (41, 57, 63, 65)]
+    tune = [(74, 2), (72, 1), (70, 3), (67, 1.5), (69, .5), (70, 1), (72, 3), (75, 2), (74, 1), (70, 2), (67, 1), (63, 1), (65, 1), (67, 1), (65, 3)]
+    for rep in range(2):                                   # second time: held melody over moving inner notes
+        b = 24 * rep
+        for p, d in tune: add(b, d, p + 12 * rep, "R"); b += d
+        for k in range(8):
+            c = chords[k % 4]; add(24 * rep + 3 * k, 1, c[0], "L")
+            for q in (1, 2): [add(24 * rep + 3 * k + q, 1, y - 12, "L") for y in c[1:3]]
+            if rep: [add(24 * rep + 3 * k + q / 2, .5, c[1 + q % 3] + (12 if c[1 + q % 3] < 62 else 0), "R") for q in range(6)]
+    return sorted(out, key=lambda n: (n["t"], n["p"]))
+
+def run(*c):
+    print(">", os.path.basename(c[1]) if c[0] == sys.executable else os.path.basename(c[0])); subprocess.run(c, check=True)
+
+def score(a, b, need, what):
+    A, B = load(a), load(b); B = align(A, B, .08, False); m = match(A, B, .08); f, c = len(m) / len(A), len(m) / len(B)
+    hands = [A[i]["hand"] == B[j]["hand"] for i, j in m if B[j].get("hand")]
+    print(f"  {what}: found {f:.1%}, correct {c:.1%}" + (f", hands {sum(hands) / len(hands):.1%}" if hands else "")); return min(f, c) >= need
+
+ap = argparse.ArgumentParser(); ap.add_argument("--lilypond", default=shutil.which("lilypond")); ap.add_argument("--keep"); a = ap.parse_args()
+d = a.keep or tempfile.mkdtemp(prefix="sheetmusic-"); os.makedirs(d, exist_ok=True); p = lambda f: os.path.join(d, f); ok = True
+json.dump({"notes": piece()}, open(p("truth.json"), "w"))
+run(sys.executable, os.path.join(here, "make_falling_video.py"), p("truth.json"), p("video.mp4"), "--style", "busy")
+run(sys.executable, os.path.join(scripts, "falling_notes.py"), p("video.mp4"), p("read")); ok &= score(p("truth.json"), p("read/notes.json"), .99, "video -> notes")
+run(sys.executable, os.path.join(scripts, "notes_to_score.py"), p("read/notes.json"), p("score.ly"), "--title", "Self-test Waltz")
+if a.lilypond:
+    run(a.lilypond, "-s", "-dno-point-and-click", "-o", p("score"), p("score.ly")); ok &= score(p("truth.json"), p("score.mid"), .99, "video -> printed score")
+else: print("  LilyPond not found (pass --lilypond PATH): engraving not tested")
+if not a.keep: shutil.rmtree(d, ignore_errors=True)
+print("PASS" if ok else "FAIL"); sys.exit(not ok)

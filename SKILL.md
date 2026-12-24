@@ -1,17 +1,123 @@
 ---
 name: sheet-music-reconstruction
-description: Rebuild a clean, printable sheet-music PDF (plus MIDI and LilyPond source) from screenshots of sheet music, such as frames grabbed from a piano tutorial or cover video whose PDF link is missing. Use when the user has screenshots or photos of a score and wants it transcribed, reconstructed, engraved or turned into a PDF, or wants an existing reconstruction re-checked bar by bar. Piano grand staff is the main case; single-staff parts work too.
+description: Make clean, printable sheet music (PDF, MIDI and LilyPond source) from a piano video or from screenshots of a score. Takes a YouTube/TikTok/other video link or file, either showing sheet music on screen or falling notes (Synthesia-style tutorials), as well as screenshots, photos, or a MIDI file. Use when the user wants sheet music from a video or tutorial, wants screenshots of a score transcribed, reconstructed or engraved as a PDF, wants a Synthesia video or MIDI turned into notation, or wants an existing reconstruction re-checked bar by bar. Piano grand staff is the main case; single-staff parts work for screenshots.
 ---
 
-# Sheet music reconstruction from screenshots
+# Sheet music from videos and screenshots
 
-You turn a pile of screenshots of a score into a properly engraved score with
-LilyPond, then prove it against the screenshots. Accuracy beats speed: every
-note in the output must be one you actually saw, or be flagged as a guess.
+You turn a video or a pile of screenshots into a properly engraved score with
+LilyPond, then prove it against the source. Accuracy beats speed: every note
+in the output must be one the source shows, or be flagged as a guess.
 
 Scripts are in `scripts/` next to this file (Python 3 with numpy, scipy,
-pillow). Templates are in `templates/`. Run scripts with their full path;
-every one prints usage with `-h` or in its docstring.
+pillow; videos also need ffmpeg, and links need yt-dlp). Templates are in
+`templates/`. Run scripts with their full path; each explains itself with `-h`
+or in its docstring.
+
+## Pick the path
+
+| The user has | Path |
+|---|---|
+| Screenshots or photos of a score | Sections 0-7 |
+| Video that shows sheet music on screen | **A**, then sections 0-7 |
+| Video with bars falling onto (or rising from) a keyboard | **B**, then 5-7 |
+| Video with both | **A** for the printed notes, **B** as an independent check |
+| A MIDI file | **B** from step 4 |
+| Only a filmed keyboard, or only audio | Not covered. Say so. An audio transcriber (e.g. Transkun, Basic Pitch) can make a MIDI to bring to B step 4, but expect many more errors |
+
+If you can't tell which kind it is, grab one frame from the middle
+(`ffmpeg -ss 60 -i video -frames:v 1 frame.png`) and look. If a video-watching
+skill such as claude-video (`/watch`) is installed, it is handy for finding the
+right section of a long video. Don't read notes from its frames: they are
+scaled down too far.
+
+Links: only fetch a video the user gave you or approved. If a site refuses the
+download or wants a login, don't work around it; ask the user for the file.
+Use `--cookies-from-browser` only if the user says yes to it. The result is for
+the user's own practice: mention once that the arrangement belongs to its
+arranger if they plan to share or sell it.
+
+## A. Video showing sheet music -> page images
+
+```
+python scripts/video_pages.py VIDEO_OR_URL work/pages [--start 0:10 --end 3:20]
+```
+
+It splits the video wherever the page changes and saves the per-pixel median
+of each page, so cursors, highlights, falling leaves and compression noise
+vanish while the print stays. Then:
+
+1. Look at `overview.jpg`. Two pages blended: lower `--change` (0.2). One page
+   split in two: raise it (0.45). A score that scrolls smoothly: use
+   `--every SEC` with overlapping frames.
+2. Copy the pages to `screenshots/` and carry on from section 1. Repeats in
+   the video show up as repeated pages: use the best copy, and keep the
+   repeat structure in mind.
+3. Something that never moves (logo, face cam) is still there. Look for the
+   same bars elsewhere in the video before asking the user.
+
+## B. Falling-notes video -> score
+
+**1. Read the notes.**
+
+```
+python scripts/falling_notes.py VIDEO_OR_URL work/notes [--start 0:05 --end 3:10]
+```
+
+Cut off intros, outros and end cards with `--start/--end`; 720p or better
+matters a lot (at 360p about one note in five was a phantom in testing).
+
+**2. Check the keyboard.** Open `keyboard.png`. The pink ticks must sit on
+white-key centres, the blue ones on black keys, `C4` on a real C, and the red
+line where notes meet the keys. If not, read two C positions off that picture
+and rerun with `--calibrate C2=212 --calibrate C6=980 --keyboard-top 560`.
+When it says the octave is a guess (keyboard partly off screen), check it: key
+labels in the video, the lowest bass note making sense, or ask the user to
+compare the first note with a piano. Fix with `--octave 1` or `-1`.
+
+**3. Check the notes.** Open a few `roll_NN.png` (time runs down; red outline =
+right hand, blue = left, yellow = faint). Look for:
+- bars without an outline: missed, lower `--sensitivity` (0.15);
+- outlines on nothing or doubled one key over: phantoms, raise it (0.35);
+- one outline over two bars: a repeated note whose gap was too thin to see.
+  Fix by editing `notes.json`, or leave it and flag it;
+- "hands GUESSED from pitch": the video uses one colour. Expect 10-15% of
+  notes in the wrong hand where the hands are close together; fix the `hand`
+  fields, or the staff in the `.ly`, by asking what one hand can reach.
+
+**4. Write the score.**
+
+```
+python scripts/notes_to_score.py work/notes/notes.json <piece>.ly --title "..." --composer "..."
+```
+
+Read every line of its report. Tempo, meter, first downbeat and key are
+guesses, each with an override (`--bpm`, `--meter`, `--downbeat`, `--key`,
+`--keychange`). Signs of a wrong guess:
+- most notes tied over barlines, or chords changing mid-bar: wrong
+  `--downbeat` or `--meter`;
+- everything in 16ths, or everything in halves: double or half the `--bpm`;
+- triplets everywhere: try `--meter 6/8` or `12/8`;
+- strange accidentals: wrong `--key`, or a key change;
+- a wash of odd syncopation: free playing, add `--rubato`.
+
+**5. Prove it.** Compile (section 5), then compare the engraved MIDI with what
+the video showed:
+
+```
+python scripts/compare_notes.py work/notes/notes.json <piece>.mid --beats <piece>.beats.json
+```
+
+It lists every missing and extra note by time. Aim for 100%; explain anything
+left. (`tests/make_falling_video.py` can render `notes.json` back into a
+falling-notes video to hold next to the original.)
+
+**6. Make it readable.** The script gets the notes and rhythm down; you make it
+music. View every page and edit the `.ly` like an engraver: simplify fussy
+rests and ties, move notes between staves where one hand clearly takes them,
+add section barlines and chord symbols if wanted. After edits, rerun step 5.
+A falling-notes video never shows pedal, dynamics, fingering or slurs: don't
+invent them, and tell the user they aren't there.
 
 ## 0. Set up the project folder
 
@@ -29,7 +135,13 @@ LilyPond needs no account. If `lilypond --version` fails, install it locally:
 - macOS: `brew install lilypond`. Linux: the distro package, or the official
   tarball.
 
-Install Python deps if missing: `pip install numpy scipy pillow`.
+Install Python deps if missing: `pip install numpy scipy pillow`. For video
+links also `pip install -U yt-dlp` (sites change often: update it first when a
+download fails). ffmpeg: `winget install Gyan.FFmpeg`, `brew install ffmpeg`,
+or the distro package.
+
+`python tests/selftest.py --lilypond PATH` checks the whole falling-notes
+chain in about a minute with a made-up piece.
 
 ## 1. Order the screenshots and find the gaps
 
@@ -143,7 +255,9 @@ View every preview page. Known problems:
   systems).
 - Collisions between chord symbols, trills and high ledger-line notes.
 
-## 6. Verify against the screenshots before delivering
+## 6. Verify against the source before delivering
+
+(For falling-notes videos this is B step 5, plus the roll images for doubtful spots.)
 
 Go back through **every bar** and compare the engraved preview to the
 screenshot, by eye and with zooms where it matters. When the user asks for
@@ -166,6 +280,8 @@ message, list:
 - missing bars (and that you're waiting on that frame), if any;
 - every spot that is a best guess (covered by an overlay, blurry, inferred
   from a repeat), by bar number;
-- that lyrics were omitted.
+- that lyrics were omitted, if the source had any;
+- for falling-notes videos: which of tempo, meter, key and hands you guessed,
+  and that pedal and dynamics aren't in the source.
 
 Keep the `.ly` tidy: it's how later corrections get made quickly.

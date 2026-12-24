@@ -1,41 +1,78 @@
 # sheet-music-reconstruction
 
-A [Claude Code](https://claude.com/claude-code) skill that rebuilds a clean,
-printable score (PDF, MIDI and LilyPond source) from screenshots of sheet
-music, for example frames grabbed from a piano tutorial video whose PDF link
-is missing.
+A [Claude Code](https://claude.com/claude-code) skill that makes clean,
+printable piano sheet music (PDF, MIDI and LilyPond source) from:
 
-It covers the whole job:
+- **falling-notes videos** (Synthesia-style tutorials),
+- **videos that show sheet music on screen**, or
+- **screenshots** of a score.
 
-- putting screenshots in bar order and catching missing bars;
-- measuring the staves (`find_staves.py`) and drawing labelled guide lines
-  so pitches can be read reliably, even on tilted or dark video frames
-  (`guides.py`, `zoom.py`);
-- a notehead detector as a second opinion (`heads.py`);
-- chord symbols and pedal marks from a simple per-bar list (`chords_pedals.py`);
-- engraving with [LilyPond](https://lilypond.org) from a piano template, with
-  fixes for the layout problems that come up;
-- a bar-by-bar verification pass, and A/B MIDI clips for disputed notes,
-  with arpeggios rendered as rolled chords (`roll.py`).
+Give Claude a link, a video file or a folder of screenshots and ask for the
+sheet music.
 
-Lyrics are intentionally never reproduced.
+## How it works
+
+**Falling notes.** `falling_notes.py` finds the on-screen keyboard, measures how
+fast the notes move, and unrolls the whole video into one long piano roll,
+averaging every frame along the motion so sparks and compression noise wash
+out. It reads each note's pitch, start, length and hand (by colour, or by
+position when there is only one colour). `notes_to_score.py` then finds the
+beat (steady, or drifting with a human player), meter, key, triplets, held
+voices and clefs, and writes LilyPond. `compare_notes.py` checks the engraved
+result against the video, note by note.
+
+**Sheet music on screen.** `video_pages.py` splits the video into pages and takes
+the per-pixel median of each, which removes cursors, highlights and anything
+else that moves. The pages then go through the screenshot path.
+
+**Screenshots.** Claude puts them in bar order, catches missing bars, measures
+the staves, reads the notes with labelled guide lines and zooms, engraves the
+score and checks it bar by bar, with A/B MIDI clips for disputed notes.
+
+[SKILL.md](SKILL.md) has the full workflow.
+
+## Tested so far
+
+All on generated videos with known notes, not yet on a wide range of real ones:
+
+| Test | Notes found | Notes correct |
+|---|---|---|
+| 720p, dark or light background, falling or rising | 100% | 100% |
+| 1080p60, one colour | 100% (bar one hidden overlap) | 100% |
+| 720p with sparks, note labels, noisy background | 100% | 98.7-100% |
+| 360p, same effects, heavy compression | 97% | about 78% |
+| Drifting-tempo performance to score (1,047 notes) | 100% | 100% |
+| 10-page score video with moving overlays | 10 of 10 pages, 50 of 50 staves | |
+
+Real videos vary more than this. The skill has Claude check the detected
+keyboard and notes by eye, and there are manual overrides for everything.
+
+## Limits
+
+- Needs moving note bars: a filmed keyboard alone, or audio alone, isn't covered.
+- Use 720p or better.
+- Repeated notes drawn with no visible gap merge into one.
+- One-colour videos: hands are guessed from pitch (87-100% right in tests).
+- Pedal, dynamics and fingering aren't in falling-notes videos, so they aren't in the score.
+- Lyrics are intentionally never reproduced.
 
 ## Install
 
-Copy this folder into your skills directory:
-
 ```
 git clone https://github.com/dathanbn/sheet-music-reconstruction ~/.claude/skills/sheet-music-reconstruction
+pip install numpy scipy pillow yt-dlp
 ```
 
-Requirements: Python 3 with `numpy`, `scipy` and `pillow`, and LilyPond
-(the skill installs it locally if it's missing; no account needed).
+Also needed: [ffmpeg](https://ffmpeg.org) for videos, and
+[LilyPond](https://lilypond.org) (the skill installs it locally if it's
+missing). To check the install:
 
-## Use
+```
+python tests/selftest.py --lilypond PATH_TO_LILYPOND
+```
 
-Give Claude your screenshots and ask for the sheet music, e.g. *"rebuild this
-sheet music from these screenshots as a PDF"*. See [SKILL.md](SKILL.md) for
-the full workflow.
+Only use videos you're allowed to download, and respect the arranger's rights
+in what you make from them.
 
 ## License
 
