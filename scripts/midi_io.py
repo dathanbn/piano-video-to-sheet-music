@@ -13,13 +13,17 @@ def _vw(v):
     while v: out.append((v & 127) | 128); v >>= 7
     return bytes(reversed(out))
 
-def read(path):
-    """All notes in seconds, sorted. 'track' is the index of the track they came from."""
+def read(path): return load(path)["notes"]
+
+def load(path):
+    """Everything a score needs: notes in seconds, sorted ('track' is the track they came from,
+    'q'/'qe' start and end in quarter notes; drums are left out), 'meters' [(quarter, num, den)],
+    'keys' [(quarter, sharps or -flats, is_minor)], 'name', and 'sec', quarter -> seconds."""
     data = open(path, "rb").read()
     if data[:4] != b"MThd": raise SystemExit(f"{path} is not a MIDI file")
     div = struct.unpack(">H", data[12:14])[0]; pos = 8 + struct.unpack(">I", data[4:8])[0]
     if div & 0x8000: raise SystemExit("SMPTE-timed MIDI is not supported")
-    raw, tempos, trk = [], [(0, 500000)], 0
+    raw, tempos, trk = [], [(0, 500000)], 0; meters, keys, title = [], [], ""
     while pos + 8 <= len(data):
         n = struct.unpack(">I", data[pos+4:pos+8])[0]; b = data[pos+8:pos+8+n]; pos += 8 + n
         i = t = 0; st = None; on = {}
@@ -28,6 +32,11 @@ def read(path):
             if b[i] == 0xFF:
                 kind = b[i+1]; ln, j = _vr(b, i + 2)
                 if kind == 0x51: tempos.append((t, int.from_bytes(b[j:j+ln], "big")))
+                elif kind == 0x58 and ln >= 2: meters.append((t / div, b[j], 1 << b[j+1]))
+                elif kind == 0x59 and ln >= 2: keys.append((t / div, b[j] - 256 if b[j] > 127 else b[j], bool(b[j+1])))
+                elif kind == 3 and not title and trk == 0:
+                    try: title = b[j:j+ln].decode("utf-8").strip()
+                    except UnicodeDecodeError: title = b[j:j+ln].decode("latin-1").strip()
                 i = j + ln; continue
             if b[i] in (0xF0, 0xF7): ln, j = _vr(b, i + 1); i = j + ln; continue
             if b[i] & 128: st = b[i]; i += 1
@@ -35,19 +44,20 @@ def read(path):
             if st & 0xF0 == 0x90 and a[1]: on.setdefault((st & 15, a[0]), []).append(t)
             elif st & 0xF0 in (0x80, 0x90):
                 q = on.get((st & 15, a[0]))
-                if q: raw.append((q.pop(0), t, a[0], trk))
+                if q and st & 15 != 9: raw.append((q.pop(0), t, a[0], trk))
         trk += 1
     tempos.sort(key=lambda q: q[0]); pts = []; sec = 0; lt, lus = 0, 500000
     for t, us in tempos: sec += (t - lt) * lus / 1e6 / div; pts.append((t, sec, us)); lt, lus = t, us
     def s(t):
-        a = [q for q in pts if q[0] <= t][-1]; return a[1] + (t - a[0]) * a[2] / 1e6 / div
-    return sorted(({"t": s(a), "d": s(b) - s(a), "p": p, "hand": None, "track": k} for a, b, p, k in raw),
-                  key=lambda n: (n["t"], n["p"]))
+        a = ([q for q in pts if q[0] <= t] or pts[:1])[-1]; return a[1] + (t - a[0]) * a[2] / 1e6 / div
+    notes = sorted(({"t": s(a), "d": s(b) - s(a), "p": p, "hand": None, "track": k, "q": a / div, "qe": b / div} for a, b, p, k in raw),
+                   key=lambda n: (n["t"], n["p"]))
+    return {"notes": notes, "meters": sorted(meters), "keys": sorted(keys), "name": title, "sec": lambda q: s(q * div)}
 
-def write(path, notes, bpm=120):
+def write(path, notes, bpm=120, title=""):
     """Performance MIDI: exact times, right hand on track 1, left on track 2."""
     div = 480; tick = lambda s: max(0, round(s * bpm / 60 * div))
-    trks = [_vw(0) + b"\xff\x51\x03" + round(6e7 / bpm).to_bytes(3, "big")]
+    nm = title.encode("utf-8")[:120]; trks = [(b"\x00\xff\x03" + _vw(len(nm)) + nm if nm else b"") + b"\x00\xff\x51\x03" + round(6e7 / bpm).to_bytes(3, "big")]
     for ch, hands in enumerate((("R", None), ("L",))):
         ev = []
         for n in notes:

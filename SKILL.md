@@ -42,6 +42,12 @@ Use `--cookies-from-browser` only if the user says yes to it. The result is for
 the user's own practice: mention once that the arrangement belongs to its
 arranger if they plan to share or sell it.
 
+**Just a MIDI, or a quick draft?** Two one-step tools wrap path B:
+`scripts/video_to_midi.py LINK_OR_FILE out.mid` and
+`scripts/midi_to_sheet.py in.mid out.pdf --title ... [--lilypond PATH]`.
+Use them when the user asks for exactly that; for a finished score follow B,
+which adds the checks and the hand-tidying.
+
 ## A. Video showing sheet music -> page images
 
 ```
@@ -109,7 +115,8 @@ guesses, each with an override (`--bpm`, `--meter`, `--downbeat`, `--key`,
   report says the fit is good: if one hand keeps a steady pattern such as
   bass-chord-chord, use `--pulse L` (or `R`) with the right `--meter` and a
   `--downbeat`. It takes the beat from that hand and is exact however much the
-  player stretches time. Cut `notes.json` before a cadenza or any place the
+  player stretches time. It is chosen by itself when the pattern is clear; a
+  waltz pattern needs `--meter 3/4`. Cut `notes.json` before a cadenza or any place the
   pattern stops, and write that part by hand.
 
 **5. Prove it.** Compile (section 5), then compare the engraved MIDI with what

@@ -10,6 +10,28 @@ printable piano sheet music (PDF, MIDI and LilyPond source) from:
 Give Claude a link, a video file or a folder of screenshots and ask for the
 sheet music.
 
+## Two tools you can use without Claude
+
+**1. Video to MIDI.** Double-click `Video to MIDI.bat` and paste a link, or drag a
+video file onto it. The MIDI lands in `Music\Sheet Music`. Works with
+falling-notes videos.
+
+**2. MIDI to sheet music.** Drag any piano MIDI onto `MIDI to Sheet Music.bat`. The
+PDF appears next to it, with an editable `.ly` file. It prints what it decided
+(tempo, meter, key) and checks that every note made it into the score.
+
+The `.bat` files are for Windows. Anywhere, on the command line:
+
+```
+python scripts/video_to_midi.py "LINK OR FILE" song.mid
+python scripts/midi_to_sheet.py song.mid --title "Song" --composer "Name"
+```
+
+If a guess is wrong, rerun the second one with `--meter 3/4`, `--key "Eb major"`,
+`--downbeat 6.4` (seconds) or `--bpm 76`. A MIDI made by notation software already
+holds these, and they are used as they are. Expect a clean draft: ornaments and
+free cadenzas are where a person (or Claude, with the skill) still improves it.
+
 ## How it works
 
 **Falling notes.** `falling_notes.py` finds the on-screen keyboard, measures how
@@ -36,8 +58,9 @@ score and checks it bar by bar, with A/B MIDI clips for disputed notes.
 One real video so far: a 4-minute Synthesia recording of Chopin's Nocturne Op. 9
 No. 2 (720p, glow effects, very free tempo). All 1,298 notes were read, checked
 against the keys lighting up on the on-screen keyboard, and the 34-bar score
-matches them. The rhythm needed the meter, the first downbeat and `--pulse L`,
-and the ornaments and cadenza were tidied by hand.
+matches them. The two tools alone get the meter, key and first bar right and
+1,297 of the 1,298 notes into the score; the ornaments and cadenza were then
+tidied by hand.
 
 The rest are generated videos with known notes:
 

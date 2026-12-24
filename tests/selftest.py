@@ -35,7 +35,8 @@ json.dump({"notes": piece()}, open(p("truth.json"), "w"))
 run(sys.executable, os.path.join(here, "make_falling_video.py"), p("truth.json"), p("video.mp4"), "--style", "busy")
 run(sys.executable, os.path.join(scripts, "falling_notes.py"), p("video.mp4"), p("read")); ok &= score(p("truth.json"), p("read/notes.json"), .99, "video -> notes")
 run(sys.executable, os.path.join(here, "make_falling_video.py"), p("truth.json"), p("glow.mp4"), "--style", "glow")
-run(sys.executable, os.path.join(scripts, "falling_notes.py"), p("glow.mp4"), p("read_glow")); ok &= score(p("truth.json"), p("read_glow/notes.json"), .99, "video with glow -> notes")
+run(sys.executable, os.path.join(scripts, "video_to_midi.py"), p("glow.mp4"), p("glow.mid")); ok &= score(p("truth.json"), p("glow.mid"), .99, "video with glow -> MIDI")
+if a.lilypond: run(sys.executable, os.path.join(scripts, "midi_to_sheet.py"), p("glow.mid"), p("glow.pdf"), "--lilypond", a.lilypond); ok &= os.path.getsize(p("glow.pdf")) > 10000
 run(sys.executable, os.path.join(scripts, "notes_to_score.py"), p("read/notes.json"), p("score.ly"), "--title", "Self-test Waltz")
 if a.lilypond:
     run(a.lilypond, "-s", "-dno-point-and-click", "-o", p("score"), p("score.ly")); ok &= score(p("truth.json"), p("score.mid"), .99, "video -> printed score")

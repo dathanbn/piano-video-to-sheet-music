@@ -63,14 +63,22 @@ def align(A, B, tol, warp):
 NAMES = "C C# D D# E F F# G G# A A# B".split()
 name = lambda p: f"{NAMES[p % 12]}{p // 12 - 1}"
 
+def to_score_time(A, beats):
+    j = json.load(open(beats))
+    kt, kx = j.get("knots") or (j["beats"], np.arange(len(j["beats"]))); f = lambda t: float((np.interp(t, kt, kx) - j["origin"]) * j["seconds_per_beat"])
+    return [dict(n, t=f(n["t"]), d=f(n["t"] + n["d"]) - f(n["t"])) for n in A]
+
+def summary(ref, other, beats, tol=.08):
+    """(found, correct, number missing, number extra) of an engraved MIDI against its source."""
+    A, B = to_score_time(load(ref), beats), load(other); m = match(A, align(A, B, tol, False), tol)
+    return len(m) / len(A), len(m) / len(B), len(A) - len(m), len(B) - len(m)
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ref"); ap.add_argument("other"); ap.add_argument("--tol", type=float, default=0.08)
     ap.add_argument("--show", type=int, default=40); ap.add_argument("--warp", action="store_true"); ap.add_argument("--beats")
     a = ap.parse_args(); A, B = load(a.ref), load(a.other)
-    if a.beats:
-        j = json.load(open(a.beats)); kt, kx = j.get("knots") or (j["beats"], np.arange(len(j["beats"]))); f = lambda t: float((np.interp(t, kt, kx) - j["origin"]) * j["seconds_per_beat"])
-        A = [dict(n, t=f(n["t"]), d=f(n["t"] + n["d"]) - f(n["t"])) for n in A]
+    if a.beats: A = to_score_time(A, a.beats)
     if not A or not B: raise SystemExit(f"{len(A)} notes vs {len(B)} notes: nothing to compare")
     B = align(A, B, a.tol, a.warp); m = match(A, B, a.tol)
     err = np.array([abs(A[i]["t"] - B[j]["t"]) for i, j in m] or [0]) * 1000

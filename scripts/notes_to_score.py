@@ -4,7 +4,9 @@ Usage: python notes_to_score.py notes.json|file.mid OUT.ly --title "..." [--comp
          [--bpm 76] [--meter 4/4] [--downbeat SECONDS] [--key "d minor"] [--keychange "33:es major"]
          [--grid 16|32] [--no-triplets] [--rubato] [--pulse L|R]
 
-Guesses the tempo, beat positions, meter, first downbeat and key, then quantizes,
+A MIDI made by notation software already holds the beat, meter and key: they are used as
+they are. For anything played by a person (or read off a video), this
+guesses the tempo, beat positions, meter, first downbeat and key, then quantizes,
 splits held notes into a second voice, and writes notes, ties, triplets, rolled
 chords and clef changes. READ THE REPORT IT PRINTS: every guess is listed with how
 sure it is, and each one has an option that overrides it. Meter and downbeat are the
@@ -15,11 +17,12 @@ guesses most often wrong; engrave, look, listen, then rerun with the right value
 --rubato    follow a changing tempo beat by beat (chosen by itself when needed)
 --pulse     best for very free playing over a steady accompaniment: take the beat from
             that hand, whose every attack is one eighth note (bass-chord-chord and the
-            like). Gaps are read as skipped eighths only when the bass pattern agrees.
-Pitch names for --key: c d e f g a b, sharps "fis", flats "bes" "es" "as".
+            like; with --meter 3/4 each is a quarter). Gaps are read as skipped eighths only when the bass pattern agrees.
+Keys: --key "Eb major" or "f# minor" (LilyPond names such as "es major" work too).
 """
-import argparse, json, os
+import argparse, json, os, re
 import numpy as np
+import midi_io
 from compare_notes import load, name
 
 Q = 24                                                     # ticks per quarter note
@@ -116,7 +119,7 @@ def bass_period(bass):
 def pulse_knots(notes, hand, compound):
     """(times, positions in beats) of the accompaniment's attacks. Each attack is one eighth
     after the last, unless the gap and the place of the bass notes both say some were skipped."""
-    t, bass = attacks(notes, hand); per = 3 if compound else 2; n = len(t)
+    t, bass = attacks(notes, hand); three = bass_period(bass)[0] % 3 == 0; per = 3 if compound or three else 2; n = len(t)
     if n < 12: raise SystemExit("--pulse: that hand plays too few notes to carry the beat")
     if bass_period(bass)[0] % per: print("        --pulse: bass notes do not come once a beat; check the bars closely")
     g = np.diff(t); m = np.array([np.median(g[max(0, i - 6):i + 7]) for i in range(n - 1)])
@@ -124,11 +127,13 @@ def pulse_knots(notes, hand, compound):
     V = np.full((n, per), -1e9); V[0] = e[0]; back = np.zeros((n, per), int)
     for i in range(1, n):
         for r in range(per):
-            c = [V[i-1, (r - k) % per] - 1.5 * abs(np.log2(g[i-1] / (k * m[i-1]))) - 1. * (k - 1) for k in range(1, 2 * per + 1)]
-            back[i, r] = np.argmax(c) + 1; V[i, r] = max(c) + e[i, r]
+            w = g[i-1] / m[i-1]; ks = list(range(1, 2 * per + 1)); far = int(round(w))
+            if w > 8: ks += range(far - per, far + per + 1)   # the pattern stopped for a while (a cadenza, a solo)
+            c = [V[i-1, (r - k) % per] - 1.5 * abs(np.log2(w / k)) - min(k - 1., 1.5 if w > 8 else 99) for k in ks]
+            j = int(np.argmax(c)); back[i, r] = ks[j]; V[i, r] = c[j] + e[i, r]
     r = int(V[-1].argmax()); step = []
     for i in range(n - 1, 0, -1): step.append(back[i, r]); r = (r - back[i, r]) % per
-    return t, (r + np.r_[0, np.cumsum(step[::-1])]) / per
+    return t, (r + np.r_[0, np.cumsum(step[::-1])]) / (1 if three and not compound else per)     # bass-chord-chord in 3/4: each is a quarter
 
 def pulse_beats(notes, hand, compound):
     """Beats from the accompaniment, plus knots (time -> beat number) for warping everything else."""
@@ -136,6 +141,46 @@ def pulse_beats(notes, hand, compound):
     a = int(np.ceil(max(0, t[0] - min(n["t"] for n in notes)) / T)) + 1; b = int((end - t[-1]) / T) + 3
     t = np.r_[t[0] - (x[0] + a) * T, t, t[-1] + b * T]; x = np.r_[-a, x, x[-1] + b] + a
     return np.interp(np.arange(int(x[-1]) + 1), x, t), (t, x)
+
+def warp(notes, beats, knots):
+    """Copies of the notes, moved so that the accompaniment divides every beat evenly."""
+    f = lambda t: float(np.interp(np.interp(t, *knots), np.arange(len(beats)), beats))
+    return [dict(n, t=f(n["t"]), d=max(.01, f(n["t"] + n["d"]) - f(n["t"]))) for n in notes]
+
+def auto_pulse(notes, a):
+    """For free playing: a hand that keeps one bass pattern going through most of the piece
+    tells the beat better than any tracking. Returns (hand, compound) or None."""
+    span = notes[-1]["t"] - notes[0]["t"]
+    for h in "LR":
+        t, bass = attacks(notes, h); q, r = bass_period(bass)
+        if r < .7 or q not in (2, 3, 4, 6) or len(t) < 40 or np.minimum(np.diff(t), 2).sum() < .7 * span: continue
+        c = q % 3 == 0 and not (a.meter and not a.meter.endswith("/8"))
+        if a.meter and a.meter.endswith("/8") != c: continue
+        x = pulse_knots(notes, h, c)[1]; one = np.diff(x) / np.diff(x).min()
+        if (one < 1.1).mean() > .9: return h, c
+
+def on_grid(notes):
+    """True if a MIDI's notes sit on its own quarter-note grid, so it was written, not played."""
+    x = np.array([n["q"] for n in notes]); e = np.min([np.abs(x * d - np.round(x * d)) / d for d in (8, 6)], axis=0)
+    return bool((e < .012).mean() > .93)
+
+def written_beats(song, compound, bpb):
+    """Beats of a written MIDI. Only where the bar starts is open: files with a pickup often don't say."""
+    notes = song["notes"]; u = 1.5 if compound else 1.; end = max(n["qe"] for n in notes); best = None
+    # one weight per attack, not per note: long notes and real bass notes are strong, thick chords are not
+    hold = {}
+    for n in notes: k = round(n["q"], 3); hold[k] = max(hold.get(k, 0), n["qe"] - n["q"])
+    t, bass = attacks(notes, "L"); T = np.array([n["t"] for n in notes])
+    low = {round(notes[int(np.abs(T - k).argmin())]["q"], 3) for k in t[bass]} if len(t) else set()
+    x = np.array(sorted(hold)); w = np.array([.5 + min(2, hold[k]) + (3 if k in low else 0) for k in x])
+    on = lambda sub: float(w[np.abs((x - sub) / u - np.round((x - sub) / u)) * u < .02].sum() / w.sum()) + (.08 if sub == 0 else 0)
+    for sub in [max(np.arange(0, u, .5), key=on)]:         # where the weight falls is a beat
+        q = np.arange(sub - u, end + 2 * u, u); beats = np.array([song["sec"](x) for x in q]); C = []
+        for v, m, ph in find_meter(notes, beats, None, None, bpb):
+            C.append((v + (.3 if abs((q[ph] / (m * u)) % 1) < .01 else 0), m, ph))    # bars usually count from the start
+        C.sort(reverse=True)
+        if best is None or C[0][0] > best[1][0][0]: best = (beats, C, q)
+    return best
 
 def find_beats(notes, a, compound):
     t, w = groups(notes); s, T, p = fit_beat(t, w, compound, a.bpm); end = max(n["t"] + n["d"] for n in notes)
@@ -183,7 +228,11 @@ def lof_name(l):
     return x + ("is" * acc if acc > 0 else {"e": "s", "a": "s"}.get(x, "es") + "es" * (-acc - 1) if acc < 0 else "")
 
 def parse_key(s):
-    nm, mode = s.lower().split(); acc = nm[1:].replace("ees", "es").count("is") - (nm[1:].count("es") or (1 if nm in ("es", "as") else 0))
+    """'es major', and also 'Eb major', 'F# minor', 'Bbm'."""
+    m = re.fullmatch(r"\s*([A-Ga-g])(#|♯|b|♭|is|es|s)?\s*(major|minor|maj|min|m)?\s*", s)
+    if not m: raise SystemExit(f'Key not understood: "{s}". Write it like "Eb major" or "f# minor".')
+    x, acc = m[1].lower(), {"#": "is", "♯": "is", "b": "es", "♭": "es", "s": "es"}.get(m[2], m[2] or "")
+    nm = {"ees": "es", "aes": "as"}.get(x + acc, x + acc); mode = "minor" if (m[3] or "major") in ("minor", "min", "m") else "major"; acc = nm[1:].replace("ees", "es").count("is") - (nm[1:].count("es") or (1 if nm in ("es", "as") else 0))
     l = LETTERS.index(nm[0]) - 1 + 7 * acc; return l - (3 if mode == "minor" else 0), nm, mode
 
 def spell(p, fifths, mode):
@@ -356,9 +405,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("notes"); ap.add_argument("out"); ap.add_argument("--title", default="Untitled"); ap.add_argument("--composer", default="")
     ap.add_argument("--bpm", type=float); ap.add_argument("--meter"); ap.add_argument("--downbeat", type=float); ap.add_argument("--key")
-    ap.add_argument("--keychange", action="append", default=[]); ap.add_argument("--grid", type=int, choices=(16, 32), default=16)
+    ap.add_argument("--keychange", action="append", default=[]); ap.add_argument("--grid", type=int, choices=(16, 32))
     ap.add_argument("--no-triplets", action="store_true"); ap.add_argument("--rubato", action="store_true"); ap.add_argument("--pulse", choices=("L", "R"))
-    a = ap.parse_args(); notes = [dict(n) for n in load(a.notes)]
+    a = ap.parse_args(); song = midi_io.load(a.notes) if a.notes.lower().endswith((".mid", ".midi")) else None
+    notes = song["notes"] if song else [dict(n) for n in load(a.notes)]
     if len(notes) < 8: raise SystemExit("Too few notes to find a beat")
     if any(n.get("hand") is None for n in notes):
         tr = sorted({n.get("track", 0) for n in notes})
@@ -370,27 +420,42 @@ def main():
             pitch_hands(sorted(notes, key=lambda n: n["t"])); print("hands: guessed from pitch")
     num, den = map(int, a.meter.split("/")) if a.meter else (None, None); compound = den == 8 and num % 3 == 0
     if den and den not in (4, 2) and not compound: raise SystemExit("Supported meters: x/4, x/2, 6/8, 9/8, 12/8")
-    knots = None
-    if a.pulse:
-        beats, knots = pulse_beats(notes, a.pulse, compound); steady = False; f = lambda t: float(np.interp(np.interp(t, *knots), np.arange(len(beats)), beats))
-        for n in notes: t = f(n["t"]); n["d"] = max(.01, f(n["t"] + n["d"]) - t); n["t"] = t      # beats now divide evenly
-        good = float((residual(groups(notes)[0], beats, compound) < .035).mean())
-    else: beats, s, steady, good = find_beats(notes, a, compound)
+    knots = C = None; written = bool(song) and on_grid(notes) and not (a.bpm or a.rubato or a.pulse or a.downbeat is not None)
+    if written:
+        M = song["meters"]
+        if M and not a.meter:
+            ends = [m[0] for m in M[1:]] + [max(n["qe"] for n in notes)]; span = {}
+            for (q, x, y), z in zip(M, ends): span[x, y] = span.get((x, y), 0) + z - q
+            x, y = max(span, key=span.get)
+            if y in (2, 4) or y == 8 and x % 3 == 0: num, den, compound = x, y, y == 8; a.meter = f"{x}/{y}"
+            if len(span) > 1 or not num: print(f"        this file has meters {', '.join(f'{p}/{q}' for p, q in span)}; one meter is used throughout" + (f" ({a.meter})" if num else ""))
+        beats, C, beat_q = written_beats(song, compound, (num // 3 if compound else num * 4 // den) if num else None); steady = True; good = 1.
+    elif a.pulse: beats, knots = pulse_beats(notes, a.pulse, compound); steady = False
+    else:
+        beats, s, steady, good = find_beats(notes, a, compound)
+        auto = None if steady or a.bpm or a.rubato else auto_pulse(notes, a)
+        if auto:
+            a.pulse, compound = auto; beats, knots = pulse_beats(notes, a.pulse, compound)
+            print(f"        very free tempo: taking the beat from the steady {'left' if a.pulse == 'L' else 'right'} hand" + (f" ({'dotted beats; --meter 3/4 if it is a waltz' if compound else 'plain beats'}; --rubato turns this off)"))
+    if knots: notes = warp(notes, beats, knots); good = float((residual(groups(notes)[0], beats, compound) < .035).mean())
     T = float(np.median(np.diff(beats)))
     unit = 36 if compound else Q; bpb = (num // 3 if compound else num * 4 // den) if num else None
-    C = find_meter(notes, beats, None, a.downbeat, bpb)
+    C = C or find_meter(notes, beats, None, a.downbeat, bpb)
     if not C: raise SystemExit("--downbeat does not fall on a beat")
     v, bpb, ph = C[0]; bar = bpb * unit
-    if not num: num, den = bpb, 4
-    print(f"tempo   {60 / T:.1f} per {'dotted ' if compound else ''}quarter, {'steady' if steady else 'FOLLOWED beat by beat (rubato)'}; {good:.0%} of onsets within 30 ms of the grid" + ("" if good > .85 else "   <- weak: wrong tempo or meter? try --bpm (also half/double) or --meter 6/8"))
+    if not num: num, den = (bpb * 3, 8) if compound else (bpb, 4)
+    print(f"tempo   {60 / T:.1f} per {'dotted ' if compound else ''}quarter, {'as written in the file' if written else 'steady' if steady else 'FOLLOWED beat by beat (rubato)'}; {good:.0%} of onsets within 30 ms of the grid" + ("" if good > .85 or a.pulse else "   <- weak: wrong tempo or meter? try --bpm (also half/double) or --meter 6/8"))
     if not a.pulse and not steady:
         for h in "LR":
             q, r = bass_period(attacks(notes, h)[1])
             if r > .7 and q in (2, 3, 4, 6): print(f"        the {'left' if h == 'L' else 'right'} hand repeats a bass pattern every {q} notes: try --pulse {h}" + (" --meter 12/8 (or 6/8)" if q in (3, 6) and not compound else ""))
     alt = [c for c in C[1:3]]
-    print(f"meter   {num}/{den}{'' if a.meter else ' (guess)'}, a bar starts at {beats[ph]:.2f} s" + (f" (strength {v:.2f}; runners-up " + ", ".join(f"{m}/4 from {beats[p]:.2f} s: {q:.2f}" for q, m, p in alt) + ")" if alt else "") + ("   <- CLOSE CALL, check it" if alt and not (a.meter and a.downbeat is not None) and alt[0][0] > .6 * v else ""))
+    print(f"meter   {num}/{den}{'' if a.meter else ' (guess)'}, a bar starts at {beats[ph]:.2f} s" + (f" (strength {v:.2f}; runners-up " + ", ".join(f"{m * 3 if compound else m}/{8 if compound else 4} from {beats[p]:.2f} s: {q:.2f}" for q, m, p in alt) + ")" if alt else "") + ("   <- CLOSE CALL, check it" if alt and not (a.meter and a.downbeat is not None) and alt[0][0] > .6 * v else ""))
     # shift so bar 0 starts on a downbeat at or before the first note
-    notes, dup = quantize(notes, beats, unit, a.grid, not a.no_triplets); s0 = min(n["s"] for n in notes); off = ph * unit
+    fine = quantize([dict(n) for n in notes], beats, unit, a.grid or 16, not a.no_triplets)
+    if not a.grid and fine[1] > max(2, .005 * len(notes)):   # notes fell on top of each other: too coarse
+        print("        fast ornaments or runs: writing down to 32nd notes (--grid 16 for plainer rhythms)"); fine = quantize([dict(n) for n in notes], beats, unit, 32, not a.no_triplets)
+    notes, dup = fine; s0 = min(n["s"] for n in notes); off = ph * unit
     off += ((s0 - off) // bar) * bar
     for n in notes: n["s"] -= off; n["e"] -= off
     first = min(n["s"] for n in notes); start = first // unit * unit; nbars = -(-max(n["e"] for n in notes) // bar)
@@ -403,9 +468,14 @@ def main():
         r = find_key(notes); f, tonic = key_from(r[0][1], r[0][2]); mode = r[0][2]
         print(f"key     {tonic} {mode} (guess, fit {r[0][0]:.2f}; next " + ", ".join(f"{key_from(k, m)[1]} {m} {c:.2f}" for c, k, m in r[1:3]) + ")")
     keys = [(0, f, tonic, mode)]
+    if written and not a.key and song["keys"]:
+        K = [(q, x, mi) for q, x, mi in song["keys"] if -7 <= x <= 7]; q0 = beat_q[ph]; nm = lambda x, mi: (x, lof_name(x + (3 if mi else 0)), "minor" if mi else "major")
+        if any(x for _q, x, _m in K) or find_key(notes)[0][1] == 0:   # many programs write "C major" without meaning it
+            keys = [(0, *nm(*K[0][1:]))] + [(int(round((q - q0) / (bar / Q))) - (off - ph * unit) // bar, *nm(x, mi)) for q, x, mi in K[1:]]
+            keys = [k for i, k in enumerate(keys) if i == 0 or 0 < k[0] < nbars and k[1:] != keys[i-1][1:]]; f = keys[0][1]; print(f"        the file says {keys[0][2]} {keys[0][3]}: using that" + (f", with {len(keys) - 1} key change(s)" if len(keys) > 1 else ""))
     for k in a.keychange: b, nm = k.split(":"); keys.append((int(b) - (0 if start else 1), *parse_key(nm)))
     keys.sort()
-    if not a.keychange:                                    # hint at modulations
+    if not a.keychange and len(keys) == 1:                 # hint at modulations
         for b in range(0, nbars - 7, 8):
             seg = [n for n in notes if b * bar <= n["s"] < (b + 8) * bar]
             if len(seg) > 30:
