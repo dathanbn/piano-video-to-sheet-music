@@ -2,7 +2,7 @@
 
 Needs ffmpeg/ffprobe on PATH, and yt-dlp (`pip install -U yt-dlp`) for URLs.
 """
-import glob, json, os, shutil, subprocess, sys
+import glob, json, os, shutil, subprocess, sys, time
 import numpy as np
 
 def need(tool):
@@ -22,8 +22,8 @@ def fetch(src, outdir, cookies_from_browser=None, sound_only=False):
     cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "-f", "ba/b" if sound_only else "bv*[height<=1440]+ba/b",
            "-o", os.path.join(outdir, "source.%(ext)s")]
     if cookies_from_browser: cmd += ["--cookies-from-browser", cookies_from_browser]
-    if subprocess.run(cmd + ["--", src]).returncode:
-        raise SystemExit("Download failed. Update yt-dlp (pip install -U yt-dlp) and retry once. "
+    if subprocess.run(cmd + ["--", src]).returncode and (print("Download failed, trying once more..."), time.sleep(5), subprocess.run(cmd + ["--", src]).returncode)[-1]:
+        raise SystemExit("Download failed. Update yt-dlp (pip install -U yt-dlp) and try again. "
                          "If the site wants a login, ask the user to download the video and give you the file.")
     got = [f for f in glob.glob(os.path.join(outdir, "source.*")) if not f.endswith(".part")]
     if not got: raise SystemExit("yt-dlp finished but no file was found")

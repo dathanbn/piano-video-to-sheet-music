@@ -242,6 +242,21 @@ def pitch_hands(notes, span=14):
     for i in range(len(groups) - 1, -1, -1):
         for n in groups[i]: n["hand"] = "R" if n["p"] >= splits[k] else "L"
         if back[i] is not None: k = int(back[i][k])
+    octaves(groups)
+
+def octaves(groups, share=.6):
+    """Octaves are played by one hand: low ones by the left, and the melody's by the right
+    wherever the melody runs in octaves (a lone octave below a melody note proves nothing)."""
+    P = [{n["p"] for n in g} for g in groups]; pair = np.array([max(p) - 12 in p for p in P], float); solo = np.array([len(p) == 1 and max(p) < 60 for p in P])
+    for i, g in enumerate(groups):
+        near = slice(max(0, i - 6), i + 7); runs = pair[near][~solo[near]].mean() if (~solo[near]).any() else 0
+        L, R = [n for n in g if n["hand"] == "L"], [n for n in g if n["hand"] == "R"]; top = max(P[i])
+        if L:
+            for n in R:
+                if n["p"] <= 53 and n["p"] - 12 in P[i] and n["p"] < top: n["hand"] = "L"
+        if runs >= share and top - 12 in P[i] and top >= 60 and (R or min(P[i]) >= 53):
+            for n in L:
+                if n["p"] >= top - 12: n["hand"] = "R"
 
 def unspill(P, sig, third, votes, thr):
     """White-key bars are usually drawn a full key wide, so they also cover part of the

@@ -68,7 +68,8 @@ averaging every frame along the motion so sparks and compression noise wash
 out. It reads each note's pitch, start, length and hand (by colour, or by
 position when there is only one colour). `notes_to_score.py` then finds the
 beat (steady, or drifting with a human player), meter, key, triplets, held
-voices and clefs, and writes LilyPond. `compare_notes.py` checks the engraved
+voices and clefs, and writes LilyPond. If the chords clearly change somewhere
+other than on its barlines, it moves the barlines there. `compare_notes.py` checks the engraved
 result against the video, note by note.
 
 **Sheet music on screen.** `video_pages.py` splits the video into pages and takes
@@ -93,7 +94,9 @@ score and checks it bar by bar, with A/B MIDI clips for disputed notes.
 
 That video has a clean digital piano, so expect less from an old or distant
 recording. On a real pop cover whose smoke and glow defeated the picture reader, it
-heard 1,207 notes, but there was no true score to compare with.
+heard 1,207 notes. There was no true score to compare with, but its own draft now puts
+85% of the barlines where a careful hand edit put them (none, before it looked at chord
+changes); the rest are mostly in the sparse opening and where the player slows down.
 
 **Falling notes.** One real video in full: a 4-minute Synthesia recording of Chopin's Nocturne Op. 9
 No. 2 (720p, glow effects, very free tempo). All 1,298 notes were read, checked

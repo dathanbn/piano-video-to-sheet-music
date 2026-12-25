@@ -7,7 +7,7 @@ Usage: python tests/selftest.py [--lilypond PATH] [--keep DIR]      (a minute or
 import argparse, json, os, shutil, subprocess, sys, tempfile, wave
 here = os.path.dirname(os.path.abspath(__file__)); scripts = os.path.join(here, "..", "scripts"); sys.path.insert(0, scripts)
 import numpy as np
-import audio_setup
+import audio_setup, barlines
 from compare_notes import align, load, match
 
 def play(notes, path, fs=44100):
@@ -32,6 +32,15 @@ def piece(beat=60 / 132):
             if rep: [add(24 * rep + 3 * k + q / 2, .5, c[1 + q % 3] + (12 if c[1 + q % 3] < 62 else 0), "R") for q in range(6)]
     return sorted(out, key=lambda n: (n["t"], n["p"]))
 
+def syncopated():
+    """Four chords, one a bar, over a 3+3+2 bass at a drifting tempo. Returns notes and true beats."""
+    n = 24; T = .66 * np.exp(.05 * np.sin(np.arange(4 * n + 4) / 9)); beats = 1 + np.r_[0, np.cumsum(T)]; at = lambda q: float(np.interp(q, np.arange(len(beats)), beats)); out = []
+    for b in range(n):
+        r = (44, 39, 46, 37)[b % 4]; add = lambda q, d, p, h: out.append({"t": at(4 * b + q), "d": at(4 * b + q + d) - at(4 * b + q), "p": p, "hand": h})
+        for q, d, p in ((0, 1.5, r - 12), (0, 1.5, r), (1.5, 1.5, r), (1.5, 1.5, r + 12), (3, 1, r + 7)): add(q, d, p, "L")
+        for q, p in ((.5, 24), (1, 28), (2, 31), (2.5, 28), (3.5, 31)): add(q, .5, r + p, "R")
+    return sorted(out, key=lambda n: (n["t"], n["p"])), beats
+
 def run(*c):
     print(">", os.path.basename(c[1]) if c[0] == sys.executable else os.path.basename(c[0])); subprocess.run(c, check=True)
 
@@ -48,6 +57,9 @@ run(sys.executable, os.path.join(scripts, "falling_notes.py"), p("video.mp4"), p
 run(sys.executable, os.path.join(here, "make_falling_video.py"), p("truth.json"), p("glow.mp4"), "--style", "glow")
 run(sys.executable, os.path.join(scripts, "video_to_midi.py"), p("glow.mp4"), p("glow.mid")); ok &= score(p("truth.json"), p("glow.mid"), .99, "video with glow -> MIDI")
 if a.lilypond: run(sys.executable, os.path.join(scripts, "midi_to_sheet.py"), p("glow.mid"), p("glow.pdf"), "--lilypond", a.lilypond); ok &= os.path.getsize(p("glow.pdf")) > 10000
+N, B = syncopated(); half = (B[1:] + B[:-1]) / 2; r = barlines.improve(N, half, 4, 2, [4, 3])      # a beat tracker that slipped by half a beat
+hit = np.mean([abs(r[0][r[2]::r[1]] - x).min() < .06 for x in B[4:-8:4]]) if r else 0; print(f"  barlines from chord changes: {hit:.0%} right"); ok &= hit > .9
+r = barlines.improve(N, B, 4, 0, [4, 3]); print("  right barlines left alone:", r is None); ok &= r is None
 if audio_setup.ready():
     play(piece(), p("piano.wav")); run(sys.executable, os.path.join(scripts, "video_to_midi.py"), p("piano.wav"), p("heard.mid"), "--from", "sound"); ok &= score(p("truth.json"), p("heard.mid"), .85, "sound -> MIDI")   # octaves struck together melt into one in so plain a tone
 else: print("  audio reader not installed (scripts/audio_setup.py): listening not tested")

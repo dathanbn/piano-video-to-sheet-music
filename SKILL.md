@@ -106,6 +106,11 @@ guesses, each with an override (`--bpm`, `--meter`, `--downbeat`, `--key`,
 - triplets everywhere: try `--meter 6/8` or `12/8`;
 - strange accidentals: wrong `--key`, or a key change;
 - a wash of odd syncopation: free playing, add `--rubato`;
+- bass notes that keep landing half a beat before or after the barline: the beat
+  slipped. "Barlines moved to where the chords change" means the script saw
+  this and fixed it. It lists the seconds where a bar came out odd: check those
+  bars first. If it is still wrong, list the bass notes with their times, find
+  the spacing of the chord changes, and rebuild the beats from those times;
 - far too many bars in very free playing (Chopin and the like), even when the
   report says the fit is good: if one hand keeps a steady pattern such as
   bass-chord-chord, use `--pulse L` (or `R`) with the right `--meter` and a

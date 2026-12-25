@@ -18,12 +18,12 @@ def read(path): return load(path)["notes"]
 def load(path):
     """Everything a score needs: notes in seconds, sorted ('track' is the track they came from,
     'q'/'qe' start and end in quarter notes; drums are left out), 'meters' [(quarter, num, den)],
-    'keys' [(quarter, sharps or -flats, is_minor)], 'name', and 'sec', quarter -> seconds."""
+    'keys' [(quarter, sharps or -flats, is_minor)], 'pedal' [(down, up) in seconds], 'name', and 'sec', quarter -> seconds."""
     data = open(path, "rb").read()
     if data[:4] != b"MThd": raise SystemExit(f"{path} is not a MIDI file")
     div = struct.unpack(">H", data[12:14])[0]; pos = 8 + struct.unpack(">I", data[4:8])[0]
     if div & 0x8000: raise SystemExit("SMPTE-timed MIDI is not supported")
-    raw, tempos, trk = [], [(0, 500000)], 0; meters, keys, title = [], [], ""
+    raw, tempos, trk = [], [(0, 500000)], 0; meters, keys, title = [], [], ""; feet, down = set(), {}
     while pos + 8 <= len(data):
         n = struct.unpack(">I", data[pos+4:pos+8])[0]; b = data[pos+8:pos+8+n]; pos += 8 + n
         i = t = 0; st = None; on = {}
@@ -42,6 +42,9 @@ def load(path):
             if b[i] & 128: st = b[i]; i += 1
             k = 1 if st & 0xF0 in (0xC0, 0xD0) else 2; a = b[i:i+k]; i += k
             if st & 0xF0 == 0x90 and a[1]: on.setdefault((st & 15, a[0]), []).append(t)
+            elif st & 0xF0 == 0xB0 and a[0] == 64:
+                if a[1] >= 64: down.setdefault(st & 15, t)
+                elif st & 15 in down: feet.add((down.pop(st & 15), t))
             elif st & 0xF0 in (0x80, 0x90):
                 q = on.get((st & 15, a[0]))
                 if q and st & 15 != 9: raw.append((q.pop(0), t, a[0], trk))
@@ -52,7 +55,7 @@ def load(path):
         a = ([q for q in pts if q[0] <= t] or pts[:1])[-1]; return a[1] + (t - a[0]) * a[2] / 1e6 / div
     notes = sorted(({"t": s(a), "d": s(b) - s(a), "p": p, "hand": None, "track": k, "q": a / div, "qe": b / div} for a, b, p, k in raw),
                    key=lambda n: (n["t"], n["p"]))
-    return {"notes": notes, "meters": sorted(meters), "keys": sorted(keys), "name": title, "sec": lambda q: s(q * div)}
+    return {"notes": notes, "meters": sorted(meters), "keys": sorted(keys), "pedal": sorted((s(a), s(b)) for a, b in feet), "name": title, "sec": lambda q: s(q * div)}
 
 def write(path, notes, bpm=120, title="", pedal=()):
     """Performance MIDI: exact times, right hand on track 1, left on track 2.

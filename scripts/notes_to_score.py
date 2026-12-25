@@ -6,7 +6,8 @@ Usage: python notes_to_score.py notes.json|file.mid OUT.ly --title "..." [--comp
 
 A MIDI made by notation software already holds the beat, meter and key: they are used as
 they are. For anything played by a person (or read off a video), this
-guesses the tempo, beat positions, meter, first downbeat and key, then quantizes,
+guesses the tempo, beat positions, meter, first downbeat and key, moves the barlines to
+where the chords change if that fits clearly better (barlines.py), then quantizes,
 splits held notes into a second voice, and writes notes, ties, triplets, rolled
 chords and clef changes. READ THE REPORT IT PRINTS: every guess is listed with how
 sure it is, and each one has an option that overrides it. Meter and downbeat are the
@@ -22,7 +23,7 @@ Keys: --key "Eb major" or "f# minor" (LilyPond names such as "es major" work too
 """
 import argparse, json, os, re
 import numpy as np
-import midi_io
+import barlines, midi_io
 from compare_notes import load, name
 
 Q = 24                                                     # ticks per quarter note
@@ -210,6 +211,22 @@ def find_meter(notes, beats, want, downbeat, bpb=None):
     c.sort(reverse=True); return c
 
 # ---------- pitch ----------
+def ring(notes, beats, ph, bpb, pedal):
+    """Notes heard in a recording end when the finger lifts, though the pedal or the music
+    carries them on. Write them out to the hand's next note, and stop held ones at the barline."""
+    x = lambda t: float(np.interp(t, beats, np.arange(len(beats)))); T = lambda k: float(np.interp(k, np.arange(len(beats)), beats)); down = lambda t: any(a <= t <= b for a, b in pedal)
+    for h in "LR":
+        H = sorted((n for n in notes if n["hand"] == h), key=lambda n: n["t"]); at = []
+        for n in H:
+            if not at or n["t"] - at[-1] > .07: at.append(n["t"])
+        for n in H:
+            a, end = x(n["t"]), x(n["t"] + n["d"]); nx = next((x(t) for t in at if t > n["t"] + .07), 1e9)
+            bar = ph + (np.floor((a + .1 - ph) / bpb) + 1) * bpb
+            if end - a < 1.6 and (h == "L" or nx - end <= 1 or down(n["t"] + n["d"])): e = nx
+            else: e = min(end, nx) if end - a < 1.6 else end
+            stop = bar if bar - a > 1.1 else max(bar, min(nx, bar + bpb))       # a note tied into the next bar may stay
+            n["d"] = max(.05, min(T(max(a + .2, min(e, stop))) - n["t"], 30))
+
 def find_key(notes):
     M = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]; m = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
     h = np.zeros(12)
@@ -409,6 +426,7 @@ def main():
     ap.add_argument("--no-triplets", action="store_true"); ap.add_argument("--rubato", action="store_true"); ap.add_argument("--pulse", choices=("L", "R"))
     a = ap.parse_args(); song = midi_io.load(a.notes) if a.notes.lower().endswith((".mid", ".midi")) else None
     notes = song["notes"] if song else [dict(n) for n in load(a.notes)]
+    pedal = song["pedal"] if song else json.load(open(a.notes, encoding="utf-8")).get("pedal", [])
     if len(notes) < 8: raise SystemExit("Too few notes to find a beat")
     if any(n.get("hand") is None for n in notes):
         tr = sorted({n.get("track", 0) for n in notes})
@@ -442,7 +460,14 @@ def main():
     unit = 36 if compound else Q; bpb = (num // 3 if compound else num * 4 // den) if num else None
     C = C or find_meter(notes, beats, None, a.downbeat, bpb)
     if not C: raise SystemExit("--downbeat does not fall on a beat")
-    v, bpb, ph = C[0]; bar = bpb * unit
+    v, bpb, ph = C[0]
+    if not (written or knots or compound or a.downbeat is not None) and (not num or den == 4 and num in (3, 4)):
+        r = barlines.improve(notes, beats, bpb, ph, [num] if num else [4, 3])
+        if r:
+            beats, bpb, ph, slips, v, old = r; steady = steady and not slips; C = [(v, bpb, ph)]
+            print(f"        barlines moved to where the chords change (fit {v:.2f}, was {old:.2f})" + (f"; bars of odd length near {', '.join(f'{x:.0f}' for x in slips)} s, check there" if slips else ""))
+    if pedal and not written: ring(notes, beats, ph, bpb, pedal)
+    bar = bpb * unit
     if not num: num, den = (bpb * 3, 8) if compound else (bpb, 4)
     print(f"tempo   {60 / T:.1f} per {'dotted ' if compound else ''}quarter, {'as written in the file' if written else 'steady' if steady else 'FOLLOWED beat by beat (rubato)'}; {good:.0%} of onsets within 30 ms of the grid" + ("" if good > .85 or a.pulse else "   <- weak: wrong tempo or meter? try --bpm (also half/double) or --meter 6/8"))
     if not a.pulse and not steady:
