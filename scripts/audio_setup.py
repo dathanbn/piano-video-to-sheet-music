@@ -25,7 +25,9 @@ def install(ask=True):
     if ask:
         if not sys.stdin or not sys.stdin.isatty(): print(f'The audio reader is not installed. Run: python "{os.path.abspath(__file__)}" --yes'); return False
         print("\nListening needs a one-time install: about 400 MB to download, 1 GB on disk,\nin " + HOME)
-        if input("Install it now? [y/n] ").strip().lower() not in ("y", "yes"): return False
+        try: yes = input("Install it now? [y/n] ").strip().lower() in ("y", "yes")
+        except EOFError: yes = False; print()
+        if not yes: print("Skipped: carrying on without listening."); return False
     uv = [shutil.which("uv")] if shutil.which("uv") else [sys.executable, "-m", "uv"]
     if subprocess.run(uv + ["--version"], capture_output=True).returncode:
         print("This needs uv, a small installer for Python packages. Run  pip install uv  and try again."); return False
