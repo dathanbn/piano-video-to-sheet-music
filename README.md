@@ -1,6 +1,6 @@
 # Piano video to sheet music
 
-Turn a YouTube piano video into sheet music you can print.
+Turn any video into sheet music you can print.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/piano-video-to-sheet-music-dark.svg">
@@ -38,6 +38,5 @@ If the rhythm looks wrong, add `--meter 3/4`, `--bpm 76` or `--downbeat 6.4` (se
 - From sound alone it heard 99.8% of the notes in a clean 4-minute Chopin video. Old or noisy recordings do worse.
 - Check the rhythm where the player speeds up or slows down, and which hand plays what.
 - Pedal, dynamics, fingering and lyrics aren't included.
-- Only use videos you're allowed to download, and respect the arranger's rights.
 
 MIT license. Listening by [Transkun](https://github.com/Yujia-Yan/Transkun).
