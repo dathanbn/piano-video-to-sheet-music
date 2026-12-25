@@ -19,9 +19,9 @@ Turn any video into sheet music you can print. A free [Claude Code](https://clau
 **First, install it once.** You need Python, [ffmpeg](https://ffmpeg.org) and [LilyPond](https://lilypond.org). On Windows, use PowerShell.
 
 ```
-git clone https://github.com/dathanbn/piano-video-to-sheet-music ~/.claude/skills/sheet-music-reconstruction
+git clone https://github.com/dathanbn/piano-video-to-sheet-music "$HOME/.claude/skills/sheet-music-reconstruction"
 pip install numpy scipy pillow yt-dlp uv
-python ~/.claude/skills/sheet-music-reconstruction/scripts/audio_setup.py --yes
+python "$HOME/.claude/skills/sheet-music-reconstruction/scripts/audio_setup.py" --yes
 ```
 
 **Then open Claude Code and say what you want.**
