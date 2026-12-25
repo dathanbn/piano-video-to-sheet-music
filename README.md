@@ -16,11 +16,6 @@ Turn any video into sheet music you can print. A free [Claude Code](https://clau
 
 ## How to use it
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/how-to-use-dark.svg">
-  <img alt="1. Paste a link. 2. Claude writes it out. 3. Print the PDF." src="assets/how-to-use-light.svg" width="100%">
-</picture>
-
 **First, install it once.** You need Python, [ffmpeg](https://ffmpeg.org) and [LilyPond](https://lilypond.org). On Windows, use PowerShell.
 
 ```
