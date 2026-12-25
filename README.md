@@ -3,6 +3,13 @@
 Turn any video into sheet music you can print. A free [Claude Code](https://claude.com/claude-code) skill.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/what-it-is-dark.svg">
+  <img alt="A piano video with falling notes becomes printed sheet music of the same notes" src="assets/what-it-is-light.svg" width="100%">
+</picture>
+
+## What it can do
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/inputs-outputs-dark.svg">
   <img alt="Inputs: video link, video file, recording, MIDI, screenshots. Outputs: PDF sheet music, MIDI, editable score" src="assets/inputs-outputs-light.svg" width="100%">
 </picture>
