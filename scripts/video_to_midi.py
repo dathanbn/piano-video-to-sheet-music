@@ -1,4 +1,4 @@
-"""Tool 1: a piano video in, a MIDI file out.
+"""Tool 1: a piano video or recording in, a MIDI file out.
 
 Usage: python video_to_midi.py [LINK_OR_FILE] [OUT.mid] [--folder DIR] [--start 0:05 --end 3:10]
          [--from auto|picture|sound]
@@ -17,7 +17,7 @@ import argparse, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 import audio_setup, falling_notes, midi_io
 from compare_notes import align, match
-from video_common import fetch, parse_time
+from video_common import fetch, has_picture, parse_time
 
 def clean(name):
     return re.sub(r'\s+', " ", re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name)).strip(" .")[:90] or "piano"
@@ -62,6 +62,10 @@ def main():
     print(f"\n{title or src}\n"); kind = a.source_kind; span = parse_time(a.start) or 0, parse_time(a.end)
     if kind != "picture" and not audio_setup.install() and kind == "sound": raise SystemExit(1)
     video = fetch(src, check, a.cookies_from_browser, sound_only=kind == "sound")
+    if kind != "sound" and not has_picture(video):
+        if kind == "picture": raise SystemExit("This file has sound but no picture, so there are no falling notes to read.")
+        kind = "sound"
+        if not audio_setup.ready(): raise SystemExit("This is a sound file, and it can only be read with the audio reader (see above).")
     seen = heard = why = None; both = kind == "auto" and audio_setup.ready()
     with ThreadPoolExecutor(1) as ex:                       # listen while the picture is being read
         job = ex.submit(audio_setup.listen, video, *span) if both or kind == "sound" else None
@@ -82,7 +86,7 @@ def main():
     elif seen: why = "the falling notes" + ("" if kind == "picture" else "; not checked against the sound, so look them over")
     if not notes:
         if not os.listdir(check): os.rmdir(check)
-        raise SystemExit("\nNo piano notes found in this video." + ("" if audio_setup.ready() or kind == "picture" else " Without falling notes it has to be read from the sound: install the audio reader (audio_setup.py) and try again."))
+        raise SystemExit("\nNo piano notes found." + ("" if audio_setup.ready() or kind == "picture" else " Without falling notes it has to be read from the sound: install the audio reader (audio_setup.py) and try again."))
     midi_io.write(out, notes, title=title, pedal=pedal)
     print(f"\nDone: {os.path.abspath(out)}\n{len(notes)} notes, from {why}.")
     if notes is seen: print(f"To check them, look at keyboard.png and the roll pictures in \"{os.path.basename(check)}\".")

@@ -61,7 +61,7 @@ N, B = syncopated(); half = (B[1:] + B[:-1]) / 2; r = barlines.improve(N, half, 
 hit = np.mean([abs(r[0][r[2]::r[1]] - x).min() < .06 for x in B[4:-8:4]]) if r else 0; print(f"  barlines from chord changes: {hit:.0%} right"); ok &= hit > .9
 r = barlines.improve(N, B, 4, 0, [4, 3]); print("  right barlines left alone:", r is None); ok &= r is None
 if audio_setup.ready():
-    play(piece(), p("piano.wav")); run(sys.executable, os.path.join(scripts, "video_to_midi.py"), p("piano.wav"), p("heard.mid"), "--from", "sound"); ok &= score(p("truth.json"), p("heard.mid"), .85, "sound -> MIDI")   # octaves struck together melt into one in so plain a tone
+    play(piece(), p("piano.wav")); run(sys.executable, os.path.join(scripts, "video_to_midi.py"), p("piano.wav"), p("heard.mid")); ok &= score(p("truth.json"), p("heard.mid"), .85, "sound -> MIDI")   # octaves struck together melt into one in so plain a tone
 else: print("  audio reader not installed (scripts/audio_setup.py): listening not tested")
 run(sys.executable, os.path.join(scripts, "notes_to_score.py"), p("read/notes.json"), p("score.ly"), "--title", "Self-test Waltz")
 if a.lilypond:

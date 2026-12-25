@@ -29,6 +29,10 @@ def fetch(src, outdir, cookies_from_browser=None, sound_only=False):
     if not got: raise SystemExit("yt-dlp finished but no file was found")
     return got[0]
 
+def has_picture(path):
+    """False for a sound file, also one with cover art (V skips still pictures)."""
+    return bool(subprocess.run([need("ffprobe"), "-v", "error", "-select_streams", "V", "-show_entries", "stream=index", "-of", "csv=p=0", path], capture_output=True, text=True).stdout.strip())
+
 def probe(path):
     out = subprocess.run([need("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=width,height,avg_frame_rate:stream_side_data=rotation:format=duration",
