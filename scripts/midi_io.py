@@ -54,17 +54,19 @@ def load(path):
                    key=lambda n: (n["t"], n["p"]))
     return {"notes": notes, "meters": sorted(meters), "keys": sorted(keys), "name": title, "sec": lambda q: s(q * div)}
 
-def write(path, notes, bpm=120, title=""):
-    """Performance MIDI: exact times, right hand on track 1, left on track 2."""
+def write(path, notes, bpm=120, title="", pedal=()):
+    """Performance MIDI: exact times, right hand on track 1, left on track 2.
+    Notes may carry a loudness 'v'; pedal is a list of (down, up) times."""
     div = 480; tick = lambda s: max(0, round(s * bpm / 60 * div))
     nm = title.encode("utf-8")[:120]; trks = [(b"\x00\xff\x03" + _vw(len(nm)) + nm if nm else b"") + b"\x00\xff\x51\x03" + round(6e7 / bpm).to_bytes(3, "big")]
     for ch, hands in enumerate((("R", None), ("L",))):
         ev = []
         for n in notes:
             if n.get("hand") in hands:
-                a = tick(n["t"]); ev += [(a, 1, n["p"]), (max(a + 1, tick(n["t"] + n["d"])), 0, n["p"])]
+                a = tick(n["t"]); ev += [(a, 1, n["p"], n.get("v", 80)), (max(a + 1, tick(n["t"] + n["d"])), 0, n["p"], 0)]
+        for x, y in pedal if ev else (): ev += [(tick(x), 2, 64, 127), (max(tick(x) + 1, tick(y)), 2, 64, 0)]
         ev.sort(); last = 0; b = b""
-        for t, on, p in ev: b += _vw(t - last) + bytes([(0x90 if on else 0x80) | ch, p, 80 if on else 0]); last = t
+        for t, k, p, v in ev: b += _vw(t - last) + bytes([(0x80, 0x90, 0xB0)[k] | ch, p, max(1, min(127, v)) if k == 1 else v]); last = t
         trks.append(b)
     out = b"MThd" + struct.pack(">IHHH", 6, 1, len(trks), div)
     for b in trks: b += b"\x00\xff\x2f\x00"; out += b"MTrk" + struct.pack(">I", len(b)) + b

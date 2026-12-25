@@ -18,7 +18,7 @@ Writes to OUTDIR
   notes.json         every note: t (s), d (s), p (MIDI pitch), hand, rgb
   performance.mid    the same notes as MIDI, exact video timing
 
-Not covered: videos with no moving note bars (only a filmed keyboard), and
+Not covered here (video_to_midi.py listens to those): videos with no moving note bars (only a filmed keyboard), and
 keyboards that move or zoom during the video (use --start/--end to cut to the steady part).
 """
 import argparse, colorsys, json, os
@@ -214,23 +214,26 @@ def color_hands(notes):
 
 
 def pitch_hands(notes, span=14):
-    """No colour help: follow two moving hand positions through time (dynamic programming)."""
+    """No colour help: follow two moving hand positions through time (dynamic programming).
+    Keys still held down count too: one hand cannot hold a melody and reach far below it."""
     ts = []; groups = []
     for n in notes:
         if ts and n["t"] - ts[-1] < .035: groups[-1].append(n)
         else: ts.append(n["t"]); groups.append([n])
-    splits = np.arange(43, 85); prev = None; back = []
+    P, st, en = (np.array(x) for x in zip(*((n["p"], n["t"], n["t"] + min(n["d"], 4)) for n in notes)))
+    splits = np.arange(40, 88); prev = None; back = []
     for i, g in enumerate(groups):
         p = sorted(n["p"] for n in g); cost = np.zeros(len(splits))
-        near = [n["p"] for h in groups[max(0, i - 6):i + 7] for n in h]
+        near = [n["p"] for h in groups[max(0, i - 6):i + 7] for n in h]; held = [int(x) for x in P[(st < ts[i] - .001) & (en > ts[i] + .06)]]
         for k, s in enumerate(splits):
             lo, hi = [q for q in p if q < s], [q for q in p if q >= s]
             L, R = [q for q in near if q < s], [q for q in near if q >= s]
-            for h in (lo, hi):
+            for h, q in ((lo, [x for x in held if x < s]), (hi, [x for x in held if x >= s])):
                 if h: cost[k] += 1.5 * max(0, h[-1] - h[0] - span) + max(0, len(h) - 5) * 4
+                if h and q: cost[k] += .6 * min(12, max(0, max(h[-1], *q) - min(h[0], *q) - span))
             if L: cost[k] += .10 * np.std(L)
             if R: cost[k] += .10 * np.std(R)
-            cost[k] += .02 * abs(s - 60) + (.6 if not L or not R else 0)
+            cost[k] += .01 * abs(s - 60) + (.6 if not L or not R else 0)
             if L and R: cost[k] -= .05 * min(12, min(R) - max(L))
         if prev is None: prev = cost; back.append(None); continue
         gap = min(1.0, ts[i] - ts[i - 1]); tr = prev[None] + (.25 / (.3 + gap)) * np.abs(splits[:, None] - splits[None]) * .5

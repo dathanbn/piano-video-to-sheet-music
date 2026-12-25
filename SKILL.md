@@ -1,6 +1,6 @@
 ---
 name: sheet-music-reconstruction
-description: Make clean, printable sheet music (PDF, MIDI and LilyPond source) from a piano video or from screenshots of a score. Takes a YouTube/TikTok/other video link or file, either showing sheet music on screen or falling notes (Synthesia-style tutorials), as well as screenshots, photos, or a MIDI file. Use when the user wants sheet music from a video or tutorial, wants screenshots of a score transcribed, reconstructed or engraved as a PDF, wants a Synthesia video or MIDI turned into notation, or wants an existing reconstruction re-checked bar by bar. Piano grand staff is the main case; single-staff parts work for screenshots.
+description: Make clean, printable sheet music (PDF, MIDI and LilyPond source) from any piano video, or from screenshots of a score. Takes a YouTube/TikTok/other video link or file (falling notes, sheet music on screen, a filmed pianist or anything else with piano sound), an audio recording, screenshots, photos, or a MIDI file. Use when the user wants sheet music or a MIDI from a video, tutorial, cover or piano recording, wants screenshots of a score transcribed, reconstructed or engraved as a PDF, wants a Synthesia video or MIDI turned into notation, or wants an existing reconstruction re-checked bar by bar. Piano grand staff is the main case; single-staff parts work for screenshots.
 ---
 
 # Sheet music from videos and screenshots
@@ -23,18 +23,13 @@ or in its docstring.
 | Video with bars falling onto (or rising from) a keyboard | **B**, then 5-7 |
 | Video with both | **A** for the printed notes, **B** as an independent check |
 | A MIDI file | **B** from step 4 |
-| Only a filmed keyboard, or only audio | Not covered. Say so. An audio transcriber (e.g. Transkun, Basic Pitch) can make a MIDI to bring to B step 4, but expect many more errors |
+| Any other piano video (filmed pianist, visualizer, still picture), or a sound file | **C**, then B from step 4 |
 
 If you can't tell which kind it is, grab one frame from the middle
 (`ffmpeg -ss 60 -i video -frames:v 1 frame.png`) and look. If a video-watching
 skill such as claude-video (`/watch`) is installed, it is handy for finding the
 right section of a long video. Don't read notes from its frames: they are
 scaled down too far.
-
-Before anything else, read the video's description. If the arranger sells this
-score or its MIDI, don't rebuild it: say so, link the shop page, and suggest a
-piece that is out of copyright, the user's own playing, or a video whose maker
-allows it.
 
 Links: only fetch a video the user gave you or approved. If a site refuses the
 download or wants a login, don't work around it; ask the user for the file.
@@ -92,7 +87,7 @@ right hand, blue = left, yellow = faint). Look for:
 - outlines on nothing or doubled one key over: phantoms, raise it (0.35);
 - one outline over two bars: a repeated note whose gap was too thin to see.
   Fix by editing `notes.json`, or leave it and flag it;
-- "hands GUESSED from pitch": the video uses one colour. Expect 10-15% of
+- "hands GUESSED from pitch": the video uses one colour. Expect 5-10% of
   notes in the wrong hand where the hands are close together; fix the `hand`
   fields, or the staff in the `.ly`, by asking what one hand can reach.
 
@@ -142,6 +137,32 @@ If keys light up when played, that is a second, independent reading: sample one
 spot per key over time and compare the onsets with `notes.json`.
 A falling-notes video never shows pedal, dynamics, fingering or slurs: don't
 invent them, and tell the user they aren't there.
+
+## C. Any piano video, from its sound
+
+```
+python scripts/video_to_midi.py VIDEO_OR_URL work/piece.mid [--from sound]
+```
+
+Needs a one-time install, `python scripts/audio_setup.py --yes` (about 400 MB
+to download, 1 GB on disk, in `~/.sheet-music-reconstruction`). Ask the user first.
+
+Without `--from` it reads falling notes if there are any, listens as well, and
+says which it used. **Trust the sound over the picture** when they disagree:
+the notes or the score on screen are sometimes not what is being played, and
+smoke, sparks or fancy effects can make the picture unreadable. Use this to
+check path A or B too.
+
+Then go to B step 4 with the MIDI, or with `notes.json` in the "(check)"
+folder. What to watch for, compared with falling notes:
+- **Hands are always a guess**, about 90-95% right in tests. Look for bars
+  where one hand would have to reach more than a tenth and move those notes.
+- Octaves struck together, and long-held or very soft notes, are the ones that
+  go missing. Add an octave only where the pattern around it has one.
+- It hears piano. A quiet voice or beat over a piano is fine; a full band, or a
+  song without a piano, gives nonsense. Say so instead of engraving it.
+- There is no picture to check against. Compare doubtful bars with their repeats
+  and let the user judge by ear (A/B clips, section 6).
 
 ## 0. Set up the project folder
 
@@ -305,7 +326,7 @@ message, list:
 - every spot that is a best guess (covered by an overlay, blurry, inferred
   from a repeat), by bar number;
 - that lyrics were omitted, if the source had any;
-- for falling-notes videos: which of tempo, meter, key and hands you guessed,
+- for videos: whether the notes came from the picture or the sound, which of tempo, meter, key and hands you guessed,
   and that pedal and dynamics aren't in the source.
 
 Keep the `.ly` tidy: it's how later corrections get made quickly.

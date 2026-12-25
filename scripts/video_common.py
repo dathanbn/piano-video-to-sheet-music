@@ -12,14 +12,14 @@ def need(tool):
                          "macOS: brew install ffmpeg, Linux: your package manager) and reopen the terminal.")
     return p
 
-def fetch(src, outdir, cookies_from_browser=None):
+def fetch(src, outdir, cookies_from_browser=None, sound_only=False):
     """Return a local path: src itself if it is a file, else download it."""
     if os.path.exists(src): return src
     if "://" not in src: raise SystemExit(f"No such file: {src}")
     os.makedirs(outdir, exist_ok=True)
     old = glob.glob(os.path.join(outdir, "source.*"))
     for f in old: os.remove(f)
-    cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "-f", "bv*[height<=1440]+ba/b",
+    cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "-f", "ba/b" if sound_only else "bv*[height<=1440]+ba/b",
            "-o", os.path.join(outdir, "source.%(ext)s")]
     if cookies_from_browser: cmd += ["--cookies-from-browser", cookies_from_browser]
     if subprocess.run(cmd + ["--", src]).returncode:

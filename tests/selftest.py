@@ -4,9 +4,20 @@ notes -> rendered falling-notes video -> falling_notes.py -> notes_to_score.py
 
 Usage: python tests/selftest.py [--lilypond PATH] [--keep DIR]      (a minute or two)
 """
-import argparse, json, os, shutil, subprocess, sys, tempfile
+import argparse, json, os, shutil, subprocess, sys, tempfile, wave
 here = os.path.dirname(os.path.abspath(__file__)); scripts = os.path.join(here, "..", "scripts"); sys.path.insert(0, scripts)
+import numpy as np
+import audio_setup
 from compare_notes import align, load, match
+
+def play(notes, path, fs=44100):
+    """A plain synthetic piano, enough for the audio reader to recognise."""
+    x = np.zeros(int((max(n["t"] + n["d"] for n in notes) + 1.5) * fs))
+    for n in notes:
+        t = np.arange(int((n["d"] + .25) * fs)) / fs; f = 440 * 2 ** ((n["p"] - 69) / 12); i = int(n["t"] * fs)
+        s = sum(np.sin(2 * np.pi * f * k * (1 + 4e-4 * k * k) ** .5 * t) / k ** 1.3 * np.exp(-t * (1.2 + .5 * k) * (f / 262) ** .5) for k in range(1, 11) if f * k < fs / 2.2)
+        x[i:i + len(t)] += s * np.minimum(1, t / .003) * np.exp(-np.maximum(0, t - n["d"]) * 25)
+    with wave.open(path, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(fs); w.writeframes((x / abs(x).max() * 20000).astype(np.int16).tobytes())
 
 def piece(beat=60 / 132):
     out = []; add = lambda b, d, p, h: out.append({"t": .5 + b * beat, "d": d * beat * .96, "p": p, "hand": h})
@@ -37,6 +48,9 @@ run(sys.executable, os.path.join(scripts, "falling_notes.py"), p("video.mp4"), p
 run(sys.executable, os.path.join(here, "make_falling_video.py"), p("truth.json"), p("glow.mp4"), "--style", "glow")
 run(sys.executable, os.path.join(scripts, "video_to_midi.py"), p("glow.mp4"), p("glow.mid")); ok &= score(p("truth.json"), p("glow.mid"), .99, "video with glow -> MIDI")
 if a.lilypond: run(sys.executable, os.path.join(scripts, "midi_to_sheet.py"), p("glow.mid"), p("glow.pdf"), "--lilypond", a.lilypond); ok &= os.path.getsize(p("glow.pdf")) > 10000
+if audio_setup.ready():
+    play(piece(), p("piano.wav")); run(sys.executable, os.path.join(scripts, "video_to_midi.py"), p("piano.wav"), p("heard.mid"), "--from", "sound"); ok &= score(p("truth.json"), p("heard.mid"), .85, "sound -> MIDI")   # octaves struck together melt into one in so plain a tone
+else: print("  audio reader not installed (scripts/audio_setup.py): listening not tested")
 run(sys.executable, os.path.join(scripts, "notes_to_score.py"), p("read/notes.json"), p("score.ly"), "--title", "Self-test Waltz")
 if a.lilypond:
     run(a.lilypond, "-s", "-dno-point-and-click", "-o", p("score"), p("score.ly")); ok &= score(p("truth.json"), p("score.mid"), .99, "video -> printed score")

@@ -3,18 +3,41 @@
 A [Claude Code](https://claude.com/claude-code) skill that makes clean,
 printable piano sheet music (PDF, MIDI and LilyPond source) from:
 
-- **falling-notes videos** (Synthesia-style tutorials),
+- **any piano video**: it listens to what is played, whatever the video shows,
+- **falling-notes videos** (Synthesia-style tutorials), read from the picture and
+  checked against the sound,
 - **videos that show sheet music on screen**, or
 - **screenshots** of a score.
 
 Give Claude a link, a video file or a folder of screenshots and ask for the
 sheet music.
 
+## Install
+
+```
+git clone https://github.com/dathanbn/sheet-music-reconstruction ~/.claude/skills/sheet-music-reconstruction
+pip install numpy scipy pillow yt-dlp uv
+```
+
+On Windows, run that in PowerShell. Also needed: [ffmpeg](https://ffmpeg.org) for
+videos, and [LilyPond](https://lilypond.org) (the skill installs it locally if it's
+missing).
+
+To let it listen, run this once. It downloads about 400 MB into its own folder,
+`~/.sheet-music-reconstruction`:
+
+```
+python ~/.claude/skills/sheet-music-reconstruction/scripts/audio_setup.py --yes
+```
+
+Then start Claude Code and paste a link: "make sheet music from this".
+
 ## Two tools you can use without Claude
 
 **1. Video to MIDI.** Double-click `Video to MIDI.bat` and paste a link, or drag a
-video file onto it. The MIDI lands in `Music\Sheet Music`. Works with
-falling-notes videos.
+video file onto it. The MIDI lands in `Music\Sheet Music`. It says
+whether the notes came from the picture or the sound; when the two don't match, it
+goes with the sound, because that is what is really played.
 
 **2. MIDI to sheet music.** Drag any piano MIDI onto `MIDI to Sheet Music.bat`. The
 PDF appears next to it, with an editable `.ly` file. It prints what it decided
@@ -33,6 +56,11 @@ holds these, and they are used as they are. Expect a clean draft: ornaments and
 free cadenzas are where a person (or Claude, with the skill) still improves it.
 
 ## How it works
+
+**Sound.** `listen.py` runs [Transkun](https://github.com/Yujia-Yan/Transkun), a piano
+transcription model, on your own computer. It hears each note's pitch, start,
+length and loudness, and the pedal. Which hand plays what is worked out from what
+two hands can reach.
 
 **Falling notes.** `falling_notes.py` finds the on-screen keyboard, measures how
 fast the notes move, and unrolls the whole video into one long piano roll,
@@ -55,7 +83,19 @@ score and checks it bar by bar, with A/B MIDI clips for disputed notes.
 
 ## Tested so far
 
-One real video so far: a 4-minute Synthesia recording of Chopin's Nocturne Op. 9
+**Sound only**, compared with the true notes:
+
+| Test | Notes found | Notes correct |
+|---|---|---|
+| Chopin Nocturne Op. 9 No. 2, the 4-minute video below (1,298 notes) | 99.8% | 100% |
+| Its first minute with added echo, hiss and heavy compression | 100% | 99.7% |
+| Its first minute with an artificial voice and drum beat on top | 99.4% | 100% |
+
+That video has a clean digital piano, so expect less from an old or distant
+recording. On a real pop cover whose smoke and glow defeated the picture reader, it
+heard 1,207 notes, but there was no true score to compare with.
+
+**Falling notes.** One real video in full: a 4-minute Synthesia recording of Chopin's Nocturne Op. 9
 No. 2 (720p, glow effects, very free tempo). All 1,298 notes were read, checked
 against the keys lighting up on the on-screen keyboard, and the 34-bar score
 matches them. The two tools alone get the meter, key and first bar right and
@@ -79,23 +119,17 @@ keyboard and notes by eye, and there are manual overrides for everything.
 
 ## Limits
 
-- Needs moving note bars: a filmed keyboard alone, or audio alone, isn't covered.
-- Use 720p or better.
+- Piano only. Other instruments in the background are mostly ignored, but a full band
+  or a song without a piano won't work.
+- From sound, hands are a guess (about 95% right on the Nocturne), and octaves struck
+  together can lose a note.
+- Falling notes: use 720p or better.
 - Repeated notes drawn with no visible gap merge into one.
-- One-colour videos: hands are guessed from pitch (87-100% right in tests).
-- Pedal, dynamics and fingering aren't in falling-notes videos, so they aren't in the score.
+- One-colour videos: hands are guessed from pitch (91-100% right in tests).
+- Pedal, dynamics and fingering aren't written in the score.
 - Lyrics are intentionally never reproduced.
 
-## Install
-
-```
-git clone https://github.com/dathanbn/sheet-music-reconstruction ~/.claude/skills/sheet-music-reconstruction
-pip install numpy scipy pillow yt-dlp
-```
-
-Also needed: [ffmpeg](https://ffmpeg.org) for videos, and
-[LilyPond](https://lilypond.org) (the skill installs it locally if it's
-missing). To check the install:
+## Check the install
 
 ```
 python tests/selftest.py --lilypond PATH_TO_LILYPOND
