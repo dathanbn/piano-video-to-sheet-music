@@ -16,7 +16,12 @@ Turn any video into sheet music you can print. A free [Claude Code](https://clau
 
 ## How to use it
 
-**1. Install it once.** You need Python, [ffmpeg](https://ffmpeg.org) and [LilyPond](https://lilypond.org). On Windows, use PowerShell.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/how-to-use-dark.svg">
+  <img alt="1. Paste a link. 2. Claude writes it out. 3. Print the PDF." src="assets/how-to-use-light.svg" width="100%">
+</picture>
+
+**First, install it once.** You need Python, [ffmpeg](https://ffmpeg.org) and [LilyPond](https://lilypond.org). On Windows, use PowerShell.
 
 ```
 git clone https://github.com/dathanbn/piano-video-to-sheet-music ~/.claude/skills/sheet-music-reconstruction
@@ -24,13 +29,13 @@ pip install numpy scipy pillow yt-dlp uv
 python ~/.claude/skills/sheet-music-reconstruction/scripts/audio_setup.py --yes
 ```
 
-**2. Open Claude Code and say what you want.**
+**Then open Claude Code and say what you want.**
 
 ```
 make sheet music from this: https://www.youtube.com/watch?v=...
 ```
 
-**3. Open the PDF, and ask for changes in plain words.** For example, "check bar 12 again" or "this is in 3/4".
+**Want something changed? Just say so.** For example, "check bar 12 again" or "this is in 3/4".
 
 ## Formats
 
